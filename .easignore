@@ -1,0 +1,48 @@
+# What EAS Build uploads.
+#
+# The Android app lives in mobile/ and reads nothing outside it at build
+# time, but EAS archives the whole repository, which made the upload
+# 136 MB -- most of it old deployment tarballs and .git. A connection
+# reset part way through that upload is what failed the build, so
+# everything the app build does not need is excluded here.
+#
+# NOTE 1: when this file exists EAS uses it INSTEAD of .gitignore, so
+# the usual ignores are repeated below.
+# NOTE 2: a leading slash matters. "assets/" without one would also
+# match mobile/assets/ and strip the app's logo; "/assets/" is the
+# repository's own assets folder and nothing else.
+
+# never upload, at any level
+node_modules/
+.expo/
+dist/
+web-build/
+*.apk
+*.aab
+*.tar.gz
+*.log
+.env
+.env*.local
+
+# repository-root only
+/.git/
+/Claude outputs/
+/_to_delete/
+/.idea/
+/.vscode/
+/assets/
+/icons/
+/server/
+/deploy/
+/deployment/
+/docs/
+
+# the other applications in this repository -- the phone app does not
+# read them. (mobile/scripts/generate-menu.js does read
+# new-app/frontend/src/nav/menuConfig.js, but only through `npm run
+# menu` on a developer machine; EAS never runs it, and the menu it
+# generates is committed.)
+/v2/
+/v3/
+/MEP_PROJECTS_PWA/
+/new-app/
