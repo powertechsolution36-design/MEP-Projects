@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "MEP Projects",
+    "slug": "mep-projects-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "mepprojects",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-mark.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#eef1f5"
+    },
+    "android": {
+      "package": "com.mepprojects.mobile",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#eef1f5",
+        "monochromeImage": "./assets/icon-monochrome.png"
+      },
+      "edgeToEdgeEnabled": true
+    },
+    "extra": {
+      "apiBaseUrl": "https://mep-projects.spereon.codes"
+    }
+  }
+}
