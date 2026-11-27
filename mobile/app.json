@@ -23,7 +23,10 @@
       "edgeToEdgeEnabled": true
     },
     "extra": {
-      "apiBaseUrl": "https://mep-projects.spereon.codes"
+      "apiBaseUrl": "https://mep-projects.spereon.codes",
+      "eas": {
+        "projectId": "cca63cb8-5153-4c39-b4b8-0180ac229b80"
+      }
     }
   }
 }
