@@ -3,8 +3,8 @@
  * out of a long list -- an item, a location, a person, a site. A phone
  * has no room for a <select> of nine hundred items.
  */
-import { useMemo, useState } from 'react';
-import { View, Text, Pressable, Modal, FlatList, StyleSheet } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { View, Text, Pressable, Modal, FlatList, ScrollView, Dimensions, StyleSheet } from 'react-native';
 import { Search, Empty } from './ui';
 import { colour, radius, type } from '../theme';
 
@@ -73,6 +73,113 @@ export function PickerModal({ open, title, options, value, onPick, onClose, sear
   );
 }
 
+
+/**
+ * A dropdown, the way the web app's <select> behaves: tap the control,
+ * the choices drop under it, tap one and it closes.
+ *
+ * A short list drops as a menu anchored to the control. A long one --
+ * nine hundred stock items, every client -- opens the searchable sheet
+ * instead, because a nine-hundred-row dropdown is not a dropdown.
+ */
+export function Select({ label, value, options, onChange, placeholder = 'Choose', sheetAfter = 8, disabled, error, title }) {
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(null);
+  const ref = useRef(null);
+
+  const chosen = options.find((o) => String(o.key) === String(value));
+  const asSheet = options.length > sheetAfter;
+
+  const show = () => {
+    if (disabled) return;
+    if (asSheet || !ref.current) { setOpen(true); return; }
+    ref.current.measureInWindow((x, y, w, h) => { setAt({ x, y, w, h }); setOpen(true); });
+  };
+
+  return (
+    <View style={styles.field}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <Pressable
+        ref={ref}
+        onPress={show}
+        style={[styles.control, error && styles.controlBad, disabled && styles.controlOff]}
+      >
+        <Text style={[styles.value, !chosen && styles.placeholder]} numberOfLines={1}>
+          {chosen ? chosen.label : placeholder}
+        </Text>
+        <Text style={styles.caret}>▾</Text>
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      {asSheet ? (
+        <PickerModal
+          open={open}
+          title={title || label || 'Choose'}
+          options={options}
+          value={value}
+          onPick={(k) => { setOpen(false); onChange(k); }}
+          onClose={() => setOpen(false)}
+        />
+      ) : (
+        <DropMenu
+          open={open}
+          at={at}
+          options={options}
+          value={value}
+          onPick={(k) => { setOpen(false); onChange(k); }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </View>
+  );
+}
+
+/* The menu itself: it drops below the control, or above it when there
+   is no room below, so a dropdown near the bottom of the screen does
+   not open off the edge. */
+function DropMenu({ open, at, options, value, onPick, onClose }) {
+  if (!open) return null;
+  const screen = Dimensions.get('window');
+  const rowH = 44;
+  const wanted = Math.min(options.length * rowH + 10, 300);
+  const below = at ? screen.height - (at.y + at.h) - 12 : 0;
+  const dropUp = at ? below < wanted && at.y > below : false;
+
+  const box = at
+    ? {
+        left: at.x,
+        width: at.w,
+        maxHeight: Math.max(140, dropUp ? at.y - 12 : below),
+        ...(dropUp ? { bottom: screen.height - at.y + 6 } : { top: at.y + at.h + 6 }),
+      }
+    : { left: 24, right: 24, top: screen.height / 3 };
+
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
+      <Pressable style={styles.plainBackdrop} onPress={onClose} />
+      <View style={[styles.menu, box]}>
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+          {options.map((o) => (
+            <Pressable
+              key={String(o.key)}
+              style={[styles.menuRow, String(o.key) === String(value) && styles.menuRowOn]}
+              onPress={() => onPick(o.key, o)}
+            >
+              <Text
+                style={[styles.menuText, String(o.key) === String(value) && styles.menuTextOn]}
+                numberOfLines={1}
+              >
+                {o.label}
+              </Text>
+              {String(o.key) === String(value) ? <Text style={styles.tick}>✓</Text> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
   field: { gap: 6 },
   label: { ...type.small, color: colour.muted, fontWeight: '600' },
@@ -82,6 +189,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, paddingHorizontal: 13, paddingVertical: 12,
   },
   controlBad: { borderColor: colour.danger },
+  controlOff: { backgroundColor: colour.sunken, opacity: 0.7 },
   value: { ...type.body, color: colour.text, flexShrink: 1 },
   placeholder: { color: colour.muted },
   caret: { color: colour.muted, fontSize: 11 },
@@ -106,4 +214,19 @@ const styles = StyleSheet.create({
   rowOn: { color: colour.brand, fontWeight: '700' },
   rowNote: { ...type.tiny, color: colour.muted, marginTop: 2 },
   tick: { color: colour.brand, fontWeight: '700' },
+
+  plainBackdrop: { ...StyleSheet.absoluteFillObject },
+  menu: {
+    position: 'absolute', backgroundColor: colour.surface, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colour.line, paddingVertical: 5, overflow: 'hidden',
+    shadowColor: '#101828', shadowOpacity: 0.18, shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 }, elevation: 8,
+  },
+  menuRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 13, height: 44,
+  },
+  menuRowOn: { backgroundColor: colour.brandTint },
+  menuText: { ...type.body, color: colour.text, flexShrink: 1 },
+  menuTextOn: { color: colour.brand, fontWeight: '700' },
 });

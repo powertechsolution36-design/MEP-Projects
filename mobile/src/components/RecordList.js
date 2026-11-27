@@ -1,0 +1,169 @@
+/*
+ * Every list in this app behaves the same way: load, cache, pull to
+ * refresh, say so when it is showing an old copy, search, filter, and
+ * tell you plainly when there is nothing rather than showing a blank
+ * screen. That behaviour lives here once.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { View, Text, FlatList, RefreshControl, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { readCache, writeCache, ago } from '../api/cache';
+import Loading from './Loading';
+import { Banner, Empty, Search, Row, Pill } from './ui';
+import { colour, radius, type } from '../theme';
+
+/**
+ * load() must return the rows. Anything it throws is treated as "no
+ * connection" and the cached copy is shown with its age.
+ */
+export function useRecords(cacheKey, load, deps = []) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stale, setStale] = useState('');
+  const [error, setError] = useState('');
+
+  const run = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const fresh = await load();
+      setData(fresh); setStale(''); setError('');
+      writeCache(cacheKey, fresh);
+    } catch (err) {
+      const c = await readCache(cacheKey);
+      if (c) { setData(c.data); setStale(`Offline — showing ${ago(c.at)}`); setError(''); }
+      else { setError((err && err.message) || 'Could not load this.'); }
+    } finally {
+      if (!quiet) setLoading(false);
+      setRefreshing(false);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey, ...deps]);
+
+  useEffect(() => { run(); }, [run]);
+
+  return {
+    data, loading, refreshing, stale, error,
+    reload: run,
+    onRefresh: () => { setRefreshing(true); run(true); },
+  };
+}
+
+/**
+ * The list itself.
+ *   state      what useRecords returned
+ *   rows       what to actually show (already filtered by the screen)
+ *   search     { value, onChange, placeholder } -- omit for no search
+ *   filters    anything to render above the list
+ *   noun       "project" -> "3 projects" and "No projects yet"
+ */
+export function RecordList({
+  state, rows, keyOf, renderItem, search, filters, noun = 'record',
+  emptyTitle, emptyNote, loadingLabel, footer, countSuffix = '',
+}) {
+  if (state.loading) return <Loading label={loadingLabel || `Loading ${noun}s`} />;
+
+  const n = rows.length;
+  const plural = n === 1 ? noun : `${noun}s`;
+
+  return (
+    <View style={styles.screen}>
+      <FlatList
+        data={rows}
+        keyExtractor={keyOf}
+        refreshControl={
+          <RefreshControl
+            refreshing={state.refreshing}
+            onRefresh={state.onRefresh}
+            tintColor={colour.brand}
+            colors={[colour.brand]}
+          />
+        }
+        ListHeaderComponent={
+          <View style={styles.header}>
+            {state.stale ? <Banner text={state.stale} /> : null}
+            {state.error ? <Banner text={state.error} tone="danger" /> : null}
+            {search ? (
+              <Search
+                value={search.value}
+                onChange={search.onChange}
+                placeholder={search.placeholder || 'Search'}
+              />
+            ) : null}
+            {filters}
+            <Text style={styles.count}>{n} {plural}{countSuffix}</Text>
+          </View>
+        }
+        renderItem={renderItem}
+        ListEmptyComponent={
+          <Empty
+            title={emptyTitle || (search && search.value ? 'Nothing matches' : `No ${noun}s yet`)}
+            note={emptyNote || (search && search.value ? 'Try a shorter search.' : undefined)}
+          />
+        }
+        contentContainerStyle={{ paddingBottom: footer ? 96 : 28 }}
+      />
+      {footer}
+    </View>
+  );
+}
+
+/** The bottom sheet a row opens: title, status, then blocks of rows. */
+export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, actions }) {
+  if (!open) return null;
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={styles.sheet}>
+        <View style={styles.grabber} />
+        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+          <Text style={styles.title}>{title}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {pills && pills.length ? (
+            <View style={styles.pills}>
+              {pills.map((p, i) => <Pill key={i} label={p.label} tone={p.tone} />)}
+            </View>
+          ) : null}
+
+          {(blocks || []).filter(Boolean).map((b, i) => (
+            <View key={i}>
+              {b.heading ? <Text style={styles.heading}>{b.heading}</Text> : null}
+              <View style={styles.block}>
+                {b.rows && b.rows.length
+                  ? b.rows.filter(Boolean).map((r, j) => (
+                      <Row key={j} label={r.label} value={r.value} strong={r.strong} />
+                    ))
+                  : <Text style={styles.none}>{b.empty || 'Nothing recorded.'}</Text>}
+              </View>
+            </View>
+          ))}
+
+          {actions ? <View style={styles.actions}>{actions}</View> : null}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colour.bg },
+  header: { paddingTop: 12, gap: 10 },
+  count: { ...type.small, color: colour.muted, paddingHorizontal: 16, paddingTop: 2 },
+
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
+  sheet: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%',
+    backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    paddingHorizontal: 16, paddingTop: 10,
+  },
+  grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 12 },
+  title: { ...type.title, color: colour.text },
+  subtitle: { ...type.small, color: colour.muted, marginTop: 2 },
+  pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 },
+  heading: {
+    ...type.small, color: colour.muted, fontWeight: '700', marginTop: 16, marginBottom: 2,
+    textTransform: 'uppercase', letterSpacing: 0.6,
+  },
+  block: { backgroundColor: colour.surface, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 4, marginTop: 8 },
+  none: { ...type.small, color: colour.muted, paddingVertical: 12 },
+  actions: { marginTop: 20, gap: 10 },
+});

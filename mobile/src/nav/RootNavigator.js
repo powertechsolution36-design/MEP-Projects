@@ -16,6 +16,11 @@ import StockScreen from '../screens/StockScreen';
 import IssueScreen from '../screens/IssueScreen';
 import TransferScreen from '../screens/TransferScreen';
 import ChallansScreen from '../screens/ChallansScreen';
+import ReturnsScreen from '../screens/ReturnsScreen';
+import HistoryScreen from '../screens/HistoryScreen';
+import CategoriesScreen from '../screens/CategoriesScreen';
+import MyMaterialScreen from '../screens/MyMaterialScreen';
+import ClientsScreen from '../screens/ClientsScreen';
 import MoreScreen from '../screens/MoreScreen';
 import PlaceholderScreen from '../screens/PlaceholderScreen';
 import { colour } from '../theme';
@@ -32,6 +37,11 @@ const BUILT = {
   invissue: IssueScreen,
   invtransfer: TransferScreen,
   challans: ChallansScreen,
+  invreturn: ReturnsScreen,
+  invhistory: HistoryScreen,
+  invcats: CategoriesScreen,
+  mymaterial: MyMaterialScreen,
+  clients: ClientsScreen,
 };
 
 function screenFor(key) {
