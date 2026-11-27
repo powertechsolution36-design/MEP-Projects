@@ -21,6 +21,21 @@ import HistoryScreen from '../screens/HistoryScreen';
 import CategoriesScreen from '../screens/CategoriesScreen';
 import MyMaterialScreen from '../screens/MyMaterialScreen';
 import ClientsScreen from '../screens/ClientsScreen';
+import EnquiriesScreen from '../screens/EnquiriesScreen';
+import SalesOrdersScreen from '../screens/SalesOrdersScreen';
+import QuotationsScreen from '../screens/QuotationsScreen';
+import ProjectsScreen from '../screens/ProjectsScreen';
+import PaymentsScreen from '../screens/PaymentsScreen';
+import ContractsScreen from '../screens/ContractsScreen';
+import ServiceCallsScreen from '../screens/ServiceCallsScreen';
+import DailyTasksScreen from '../screens/DailyTasksScreen';
+import ChecklistsScreen from '../screens/ChecklistsScreen';
+import UsersScreen from '../screens/UsersScreen';
+import CompanyProfileScreen from '../screens/CompanyProfileScreen';
+import CustomerLoginsScreen from '../screens/CustomerLoginsScreen';
+import PlatformScreen from '../screens/PlatformScreen';
+import SubscriptionsScreen from '../screens/SubscriptionsScreen';
+import ReportsScreen from '../screens/ReportsScreen';
 import MoreScreen from '../screens/MoreScreen';
 import PlaceholderScreen from '../screens/PlaceholderScreen';
 import { colour } from '../theme';
@@ -42,6 +57,29 @@ const BUILT = {
   invcats: CategoriesScreen,
   mymaterial: MyMaterialScreen,
   clients: ClientsScreen,
+  enquiries: EnquiriesScreen,
+  won: EnquiriesScreen,
+  lost: EnquiriesScreen,
+  sos: SalesOrdersScreen,
+  soclosing: SalesOrdersScreen,
+  quotations: QuotationsScreen,
+  projects: ProjectsScreen,
+  payments: PaymentsScreen,
+  pmlist: ContractsScreen,
+  service: ServiceCallsScreen,
+  myservice: ServiceCallsScreen,
+  dailyTasks: DailyTasksScreen,
+  checklists: ChecklistsScreen,
+  users: UsersScreen,
+  companyprofile: CompanyProfileScreen,
+  customerLogins: CustomerLoginsScreen,
+  reports: ReportsScreen,
+  companies: PlatformScreen,
+  usage: PlatformScreen,
+  revenue: PlatformScreen,
+  expiring: PlatformScreen,
+  locations: PlatformScreen,
+  subscriptions: SubscriptionsScreen,
 };
 
 function screenFor(key) {

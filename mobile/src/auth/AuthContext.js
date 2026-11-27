@@ -19,11 +19,15 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  /* Kept in state as well as the keystore so a screen that must do its
+     own fetch -- the CSV exports -- can send the header itself. */
+  const [token, setTokenState] = useState(null);
   const [starting, setStarting] = useState(true);
   const [error, setError] = useState('');
 
   const signOut = useCallback(async () => {
     setToken(null);
+    setTokenState(null);
     setUser(null);
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => {});
     await AsyncStorage.removeItem(USER_KEY).catch(() => {});
@@ -41,6 +45,7 @@ export function AuthProvider({ children }) {
         const stored = await SecureStore.getItemAsync(TOKEN_KEY);
         if (!stored) return;
         setToken(stored);
+        setTokenState(stored);
         const cached = await AsyncStorage.getItem(USER_KEY);
         if (cached) setUser(JSON.parse(cached));
         try {
@@ -66,6 +71,7 @@ export function AuthProvider({ children }) {
     const who = res && (res.user || (res.data && res.data.user));
     if (!tok) throw new Error('The server did not return a session.');
     setToken(tok);
+    setTokenState(tok);
     await SecureStore.setItemAsync(TOKEN_KEY, tok);
     if (who) {
       setUser(who);
@@ -78,8 +84,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, role: user && user.role, starting, error, setError, signIn, signOut }),
-    [user, starting, error, signIn, signOut]
+    () => ({ user, role: user && user.role, token, starting, error, setError, signIn, signOut }),
+    [user, token, starting, error, signIn, signOut]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

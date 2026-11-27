@@ -1,0 +1,359 @@
+/*
+ * Enquiries -- and the same screen serves Won and Lost, because they
+ * are the same records at a different stage and the menu lists them
+ * separately only as shortcuts.
+ *
+ * Which one you get comes from the menu key, so Admin's "Enquiries",
+ * "Won Enquiries" and "Lost Enquiries" are one screen with one set of
+ * behaviour rather than three that can drift apart.
+ */
+import { useMemo, useState } from 'react';
+import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
+import { api } from '../api/client';
+import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { Card, Pill, Chips, Button, Banner } from '../components/ui';
+import { Select } from '../components/Picker';
+import { colour, radius, type } from '../theme';
+import { money, rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
+
+const SEGMENTS = ['Residential', 'Commercial', 'Factory', 'Banquet Hall', 'Hospital', 'Office'];
+
+const MODES = {
+  enquiries: { path: '/api/enquiries', key: 'enquiries', noun: 'enquiry', plural: 'enquiries', statusTabs: true },
+  won: { path: '/api/enquiries/won', key: 'won', noun: 'won enquiry', plural: 'won enquiries' },
+  lost: { path: '/api/enquiries/lost', key: 'lost', noun: 'lost enquiry', plural: 'lost enquiries' },
+};
+
+export default function EnquiriesScreen({ route }) {
+  const which = (route && route.params && route.params.key) || 'enquiries';
+  const mode = MODES[which] || MODES.enquiries;
+
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [open, setOpen] = useState(null);
+  const [adding, setAdding] = useState(false);
+
+  const state = useRecords(`enq-${mode.key}`, async () => {
+    const r = await api.get(mode.path);
+    return (r && r.enquiries) || [];
+  }, [mode.key]);
+
+  const all = state.data || [];
+
+  const tabs = useMemo(() => {
+    if (!mode.statusTabs) return null;
+    const c = {};
+    for (const e of all) c[e.status] = (c[e.status] || 0) + 1;
+    return [
+      { key: '', label: 'All', count: all.length },
+      ...['Open', 'Won', 'Lost'].filter((s) => c[s]).map((s) => ({ key: s, label: s, count: c[s] })),
+    ];
+  }, [all, mode.statusTabs]);
+
+  const rows = useMemo(() => {
+    let list = all;
+    if (status) list = list.filter((e) => e.status === status);
+    const s = q.trim().toLowerCase();
+    if (s) {
+      list = list.filter((e) =>
+        String(e.name || '').toLowerCase().includes(s) ||
+        String(e.phone || '').includes(s) ||
+        String(e.segment || '').toLowerCase().includes(s));
+    }
+    /* Soonest next action first -- an enquiry list is a to-do list. */
+    return [...list].sort((a, b) => {
+      const x = a.nextActionDate ? new Date(a.nextActionDate).getTime() : Infinity;
+      const y = b.nextActionDate ? new Date(b.nextActionDate).getTime() : Infinity;
+      return x - y;
+    });
+  }, [all, status, q]);
+
+  const refresh = () => state.reload(true);
+
+  return (
+    <>
+      <RecordList
+        state={state}
+        rows={rows}
+        noun={mode.noun}
+        keyOf={(e) => String(e.id)}
+        search={{ value: q, onChange: setQ, placeholder: 'Search name, phone or segment' }}
+        filters={tabs ? <Chips options={tabs} value={status} onChange={setStatus} /> : null}
+        emptyNote={`Nothing in ${mode.plural} yet.`}
+        renderItem={({ item: e }) => (
+          <Card style={styles.row} onPress={() => setOpen(e)}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.name} numberOfLines={2}>{e.name || 'Enquiry'}</Text>
+              <Text style={styles.note} numberOfLines={1}>
+                {textOf(e.segment, e.capacity, e.phone)}
+              </Text>
+              <View style={styles.pills}>
+                <Pill label={e.status || 'Open'} tone={toneFor(e.status)} />
+                {e.estimatedValue ? <Pill label={money(e.estimatedValue)} /> : null}
+                {e.nextActionDate ? (
+                  <Pill
+                    label={`Next ${due(e.nextActionDate)}`}
+                    tone={isOverdue(e.nextActionDate) && e.status === 'Open' ? 'danger' : 'muted'}
+                  />
+                ) : null}
+              </View>
+            </View>
+            <Text style={styles.chev}>›</Text>
+          </Card>
+        )}
+        footer={
+          mode.key === 'enquiries' ? (
+            <Pressable style={styles.fab} onPress={() => setAdding(true)}>
+              <Text style={styles.fabText}>New enquiry</Text>
+            </Pressable>
+          ) : null
+        }
+      />
+
+      <EnquirySheet
+        enquiry={open}
+        onClose={() => setOpen(null)}
+        onChanged={() => { setOpen(null); refresh(); }}
+      />
+
+      {adding ? (
+        <EnquiryForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); refresh(); }} />
+      ) : null}
+    </>
+  );
+}
+
+function EnquirySheet({ enquiry, onClose, onChanged }) {
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const [follow, setFollow] = useState(false);
+
+  if (!enquiry) return null;
+  const e = enquiry;
+  const log = e.followUpLog || [];
+
+  const act = async (what) => {
+    setErr(''); setBusy(what);
+    try {
+      if (what === 'lost') await api.post(`/api/enquiries/${e.id}/mark-lost`, { lostReason: 'Closed from the phone' });
+      else await api.post(`/api/enquiries/${e.id}/reopen`, {});
+      onChanged();
+    } catch (x) { setErr((x && x.message) || 'That did not go through.'); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <>
+      <DetailSheet
+        open
+        onClose={onClose}
+        title={e.name || 'Enquiry'}
+        subtitle={textOf(e.segment, e.siteType, e.capacity)}
+        pills={[
+          { label: e.status || 'Open', tone: toneFor(e.status) },
+          e.rating ? { label: `Rating ${e.rating}` } : null,
+        ].filter(Boolean)}
+        blocks={[
+          {
+            rows: [
+              { label: 'Estimated value', value: rupees(e.estimatedValue), strong: true },
+              { label: 'Phone', value: e.phone || '—' },
+              { label: 'Source', value: e.referenceSource || '—' },
+              { label: 'Raised', value: when(e.date) },
+              { label: 'Last reviewed', value: when(e.lastReviewDate) },
+              { label: 'With', value: e.assignedSalesName || 'Nobody yet' },
+              e.remark ? { label: 'Remark', value: e.remark } : null,
+            ],
+          },
+          {
+            heading: 'Next action',
+            rows: e.nextActionDescription || e.nextActionDate ? [
+              { label: 'What', value: e.nextActionDescription || '—' },
+              { label: 'When', value: `${when(e.nextActionDate)}${e.nextActionDate ? ` (${due(e.nextActionDate)})` : ''}` },
+              e.lastActionDone ? { label: 'Last done', value: e.lastActionDone } : null,
+            ] : [],
+            empty: 'No next action set.',
+          },
+          e.status === 'Lost' ? {
+            heading: 'Why it was lost',
+            rows: [
+              { label: 'Reason', value: e.lostReason || '—' },
+              { label: 'On', value: when(e.lostDate) },
+            ],
+          } : null,
+          {
+            heading: `Follow-ups${log.length ? ` · ${log.length}` : ''}`,
+            rows: log.map((f) => ({ label: when(f.date), value: textOf(f.actionDone, f.nextAction) })),
+            empty: 'Nobody has logged a follow-up yet.',
+          },
+        ]}
+        actions={
+          <>
+            {err ? <Banner text={err} tone="danger" /> : null}
+            <Button label="Log a follow-up" onPress={() => setFollow(true)} disabled={!!busy} />
+            {e.status === 'Open' ? (
+              <Button label={busy === 'lost' ? 'Marking…' : 'Mark as lost'} tone="plain" onPress={() => act('lost')} disabled={!!busy} />
+            ) : e.status === 'Lost' ? (
+              <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen it'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
+            ) : null}
+          </>
+        }
+      />
+
+      {follow ? (
+        <FollowUpForm
+          enquiry={e}
+          onClose={() => setFollow(false)}
+          onDone={() => { setFollow(false); onChanged(); }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function FollowUpForm({ enquiry, onClose, onDone }) {
+  const [done, setDone] = useState('');
+  const [next, setNext] = useState('');
+  const [nextDate, setNextDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!done.trim()) return setErr('Say what was done.');
+    setErr(''); setBusy(true);
+    try {
+      await api.post(`/api/enquiries/${enquiry.id}/follow-ups`, {
+        actionDone: done.trim(),
+        nextAction: next.trim() || undefined,
+        nextActionDate: nextDate.trim() || undefined,
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the follow-up.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Log a follow-up" onClose={onClose}>
+      <Field label="What was done" value={done} onChange={setDone} placeholder="Called, sent the revised offer" />
+      <Field label="Next action (optional)" value={next} onChange={setNext} placeholder="Site visit" />
+      <Field label="Next action date (optional)" value={nextDate} onChange={setNextDate} placeholder="YYYY-MM-DD" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save follow-up'} onPress={save} disabled={busy} />
+      <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function EnquiryForm({ onClose, onDone }) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [segment, setSegment] = useState('Commercial');
+  const [capacity, setCapacity] = useState('');
+  const [value, setValue] = useState('');
+  const [source, setSource] = useState('');
+  const [remark, setRemark] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!name.trim()) return setErr('Give the enquiry a name.');
+    setErr(''); setBusy(true);
+    try {
+      await api.post('/api/enquiries', {
+        name: name.trim(),
+        phone: phone.trim() || undefined,
+        segment,
+        capacity: capacity.trim() || undefined,
+        estimatedValue: value ? Number(value) : undefined,
+        referenceSource: source.trim() || undefined,
+        remark: remark.trim() || undefined,
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the enquiry.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="New enquiry" onClose={onClose}>
+      <Field label="Name" value={name} onChange={setName} placeholder="Who, or which site" />
+      <Field label="Phone" value={phone} onChange={setPhone} placeholder="10 digits" keyboard="phone-pad" />
+      <Select label="Segment" value={segment} onChange={setSegment}
+        options={SEGMENTS.map((s) => ({ key: s, label: s }))} />
+      <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="12 TR, 50 kW" />
+      <Field label="Estimated value" value={value} onChange={setValue} placeholder="0" keyboard="numeric" />
+      <Field label="Where it came from" value={source} onChange={setSource} placeholder="Reference, site visit, BNI" />
+      <Field label="Remark" value={remark} onChange={setRemark} placeholder="Anything worth recording" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save enquiry'} onPress={save} disabled={busy} />
+      <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+/* --- the two small form pieces every screen's forms reuse --- */
+
+export function FormSheet({ title, onClose, children, height = '90%' }) {
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={[styles.sheet, { maxHeight: height }]}>
+        <View style={styles.grabber} />
+        <View style={styles.head}>
+          <Text style={styles.sheetTitle}>{title}</Text>
+          <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+export function Field({ label, value, onChange, placeholder, keyboard, multiline }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={colour.muted}
+        keyboardType={keyboard || 'default'}
+        multiline={!!multiline}
+        style={[styles.input, multiline && { minHeight: 84, textAlignVertical: 'top' }]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { ...type.body, color: colour.text, fontWeight: '600' },
+  note: { ...type.tiny, color: colour.muted },
+  pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
+  chev: { ...type.title, color: colour.muted },
+
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
+
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
+  sheet: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
+    backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
+    paddingHorizontal: 16, paddingTop: 10,
+  },
+  grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 10 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 },
+  sheetTitle: { ...type.title, color: colour.text },
+  close: { ...type.body, color: colour.brand, fontWeight: '600' },
+  label: { ...type.small, color: colour.muted, fontWeight: '600' },
+  input: {
+    backgroundColor: colour.surface, borderWidth: 1, borderColor: colour.line,
+    borderRadius: radius.md, paddingHorizontal: 13, paddingVertical: 12, ...type.body, color: colour.text,
+  },
+});
