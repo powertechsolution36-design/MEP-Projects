@@ -12,7 +12,7 @@ import BrandMark from '../components/BrandMark';
 import { Ring } from '../components/Loading';
 import { colour } from '../theme';
 
-const MARK = 150;
+const MARK = 128;
 
 export default function SplashScreen({ onDone }) {
   const mark = useRef(new Animated.Value(0)).current;   // fade + settle
@@ -54,9 +54,9 @@ export default function SplashScreen({ onDone }) {
       >
         <View style={styles.markWrap}>
           <View style={[StyleSheet.absoluteFill, styles.centre]}>
-            <Ring size={MARK + 46} progress={drawn} spinning={false} />
+            <Ring size={MARK + 54} progress={drawn} spinning={false} />
           </View>
-          <BrandMark size={MARK} spinning speed={9} />
+          <BrandMark size={MARK} spinning />
         </View>
       </Animated.View>
 
@@ -76,7 +76,7 @@ export default function SplashScreen({ onDone }) {
 
 const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: colour.bg, alignItems: 'center', justifyContent: 'center' },
-  markWrap: { width: MARK + 46, height: MARK + 46, alignItems: 'center', justifyContent: 'center' },
+  markWrap: { width: MARK + 54, height: MARK + 54, alignItems: 'center', justifyContent: 'center' },
   centre: { alignItems: 'center', justifyContent: 'center' },
   mep: { fontSize: 40, fontWeight: '800', color: colour.brand, textAlign: 'center', letterSpacing: 0.5 },
   projects: { fontSize: 11, letterSpacing: 7, color: colour.muted, textAlign: 'center', marginTop: 4 },

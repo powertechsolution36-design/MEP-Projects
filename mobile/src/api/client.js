@@ -51,11 +51,16 @@ async function request(method, path, body, { timeout = 20000 } = {}) {
 
   if (res.status === 401 && onUnauthorised) onUnauthorised();
   if (!res.ok) {
+    /* This API answers with { error: "<message>" }; a few places use
+       { error: { message } }. Take either, never invent our own. */
+    const raw = payload && payload.error;
     const e = new Error(
-      (payload && payload.error && payload.error.message) ||
+      (typeof raw === 'string' && raw) ||
+      (raw && raw.message) ||
       (payload && payload.message) ||
       `Request failed (${res.status})`
     );
+    e.code = (raw && raw.code) || (payload && payload.code) || '';
     e.status = res.status;
     throw e;
   }

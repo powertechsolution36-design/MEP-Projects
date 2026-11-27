@@ -30,7 +30,7 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <BrandMark size={96} />
+        <BrandMark size={110} />
         <Text style={styles.mep}>MEP</Text>
         <Text style={styles.projects}>P R O J E C T S</Text>
 

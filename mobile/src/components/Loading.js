@@ -49,14 +49,14 @@ export function Ring({ size, width = 3, colour: ink = colour.brand, spinning = t
 }
 
 /** Full-screen wait, for a screen that has nothing to show yet. */
-export default function Loading({ label, size = 92 }) {
+export default function Loading({ label, size = 76 }) {
   return (
     <View style={styles.wrap}>
-      <View style={{ width: size + 40, height: size + 40, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: size + 34, height: size + 34, alignItems: 'center', justifyContent: 'center' }}>
         <View style={StyleSheet.absoluteFill}>
-          <Ring size={size + 40} />
+          <Ring size={size + 34} />
         </View>
-        <BrandMark size={size} spinning speed={6} />
+        <BrandMark size={size} spinning />
       </View>
       {label ? <Text style={styles.label}>{label}</Text> : null}
     </View>

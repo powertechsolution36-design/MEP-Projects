@@ -15,7 +15,7 @@ export default function BrandBar() {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.bar, { paddingTop: insets.top + 8 }]}>
-      <BrandMark size={34} colour={colour.brand} />
+      <BrandMark size={30} />
       <View style={{ marginLeft: 9 }}>
         <Text style={styles.mep}>MEP</Text>
         <Text style={styles.projects}>P R O J E C T S</Text>

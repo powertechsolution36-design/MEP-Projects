@@ -12,6 +12,10 @@ import { TABS } from './placement';
 import NavIcon from '../components/NavIcon';
 import BrandBar from '../components/BrandBar';
 import HomeScreen from '../screens/HomeScreen';
+import StockScreen from '../screens/StockScreen';
+import IssueScreen from '../screens/IssueScreen';
+import TransferScreen from '../screens/TransferScreen';
+import ChallansScreen from '../screens/ChallansScreen';
 import MoreScreen from '../screens/MoreScreen';
 import PlaceholderScreen from '../screens/PlaceholderScreen';
 import { colour } from '../theme';
@@ -19,11 +23,28 @@ import { colour } from '../theme';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
-/* Only Home is a real screen so far; everything else lands on the
-   placeholder, which names itself and offers the website. */
+/* The screens that are built. Anything not listed here lands on the
+   placeholder, which names itself and offers the website -- so the app
+   is always navigable, and this table is the honest progress report. */
+const BUILT = {
+  dash: HomeScreen,
+  stock: StockScreen,
+  invissue: IssueScreen,
+  invtransfer: TransferScreen,
+  challans: ChallansScreen,
+};
+
 function screenFor(key) {
-  if (key === 'dash') return HomeScreen;
-  return PlaceholderScreen;
+  return BUILT[key] || PlaceholderScreen;
+}
+
+/* Pushed from More. The same table decides what you get, so an item
+   reached from the menu and the same item reached from a tab are the
+   same screen -- never a real one in one place and a stub in the other. */
+function ScreenRoute(props) {
+  const key = (props.route && props.route.params && props.route.params.key) || '';
+  const Real = screenFor(key);
+  return <Real {...props} />;
 }
 
 function Tabs() {
@@ -74,7 +95,7 @@ export default function RootNavigator() {
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen
           name="Screen"
-          component={PlaceholderScreen}
+          component={ScreenRoute}
           options={({ route }) => ({
             headerShown: true,
             title: (route.params && route.params.label) || '',
