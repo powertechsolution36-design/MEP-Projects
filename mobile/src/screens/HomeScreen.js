@@ -1,10 +1,24 @@
 /*
  * Home: what needs you, not a wall of numbers.
  *
- * The server already decides what each role may see -- /api/dashboard
- * returns that role's own KPIs -- so the phone does not re-implement
- * any of it. It just lays them out two to a row and puts the ones that
- * need action in red.
+ * The server decides what each role may see, so the phone does not
+ * re-implement any of it. It only lays the figures out two to a row and
+ * puts the ones that need action today in red.
+ *
+ * There is no single dashboard endpoint. The web app has four, and a
+ * role that asks the wrong one is refused outright -- which is why the
+ * storekeeper, the two engineer roles and the super admin used to land
+ * on "This dashboard is not available for your role":
+ *
+ *   admin, sales, the three PMs, service manager, finance
+ *                              -> /api/dashboard
+ *   inventory                  -> /api/inventory/dashboard
+ *   engineer, service_eng      -> their own assigned work, which is three
+ *                                 own-scoped lists rather than an endpoint
+ *   super                      -> /api/companies/platform/usage
+ *
+ * Each source below returns the same shape -- KPIs plus optional lists --
+ * so the screen underneath stays one screen.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native';
@@ -16,7 +30,11 @@ import { colour, radius, type, shadow } from '../theme';
 
 /* The figures worth showing in red: the ones that mean somebody has to
    do something today. */
-const ALERT = ['PM Due / Overdue', 'Open Service Calls', 'Delayed Projects', 'Pending Payments', 'Lost Enquiries'];
+const ALERT = [
+  'PM Due / Overdue', 'Open Service Calls', 'Delayed Projects', 'Pending Payments',
+  'Lost Enquiries', 'Low Stock', 'Out of Stock', 'Return Requests', 'Outstanding',
+  'Overdue Points', 'My Service Jobs',
+];
 
 function money(n) {
   const v = Number(n) || 0;
@@ -25,8 +43,152 @@ function money(n) {
   return `₹${v.toLocaleString('en-IN')}`;
 }
 
+const num = (n) => Number(n) || 0;
+const sum = (rows, k) => rows.reduce((t, r) => t + num(r[k]), 0);
+
+/* ---- the four sources ------------------------------------------- */
+
+async function companyDashboard() {
+  const res = await api.get('/api/dashboard');
+  const d = res.dashboard || res;
+  return { kpis: d.kpis || [], lists: [] };
+}
+
+async function inventoryDashboard() {
+  const res = await api.get('/api/inventory/dashboard');
+  const d = res.dashboard || res;
+  const low = d.lowStockList || [];
+  return {
+    kpis: [
+      { label: 'Items', value: num(d.totalItems) },
+      { label: 'Stock Value', value: num(d.stockValue), money: true },
+      { label: 'Low Stock', value: num(d.lowStock) },
+      { label: 'Out of Stock', value: num(d.outOfStock) },
+      { label: 'With Staff', value: num(d.materialWithStaff) },
+      { label: 'Return Requests', value: num(d.returnRequests) },
+    ],
+    lists: low.length ? [{
+      title: 'Running low',
+      rows: low.slice(0, 8).map((i) => ({
+        key: String(i.id),
+        name: i.name || i.code,
+        note: [i.code, i.category].filter(Boolean).join(' · '),
+        right: `${num(i.inStock)} ${i.unit || ''}`.trim(),
+        alert: num(i.inStock) <= 0,
+      })),
+    }] : [],
+  };
+}
+
+/* The engineer roles have no dashboard endpoint: the web app builds this
+   screen out of the three lists the server already scopes to them -- the
+   projects they are assigned to, the service calls assigned to them, and
+   their own daily tasks. A role that cannot reach one of them (an
+   engineer has no service calls of their own) just contributes nothing
+   rather than failing the whole screen. */
+async function myWorkDashboard() {
+  const safe = async (path, key) => {
+    try {
+      const r = await api.get(path);
+      return (r && (r[key] || r.rows)) || [];
+    } catch { return []; }
+  };
+  const [projects, calls, tasks] = await Promise.all([
+    safe('/api/projects', 'projects'),
+    safe('/api/service-calls/mine', 'serviceCalls'),
+    safe('/api/daily-tasks', 'tasks'),
+  ]);
+  const openTasks = tasks.filter((t) => !t.done && !t.completedAt);
+  const points = projects.reduce((t, p) => {
+    const list = p.checklist || [];
+    return t + list.filter((c) => !c.done).length;
+  }, 0);
+  return {
+    kpis: [
+      { label: 'My Projects', value: projects.length },
+      { label: 'My Service Jobs', value: calls.length },
+      { label: 'Open Tasks', value: openTasks.length },
+      { label: 'Points Left', value: points },
+    ],
+    lists: [
+      projects.length ? {
+        title: 'My projects',
+        rows: projects.slice(0, 6).map((p) => {
+          const list = p.checklist || [];
+          return {
+            key: String(p.id),
+            name: p.name || 'Project',
+            note: [p.division, p.stage].filter(Boolean).join(' · '),
+            right: list.length ? `${list.filter((c) => c.done).length}/${list.length}` : '',
+          };
+        }),
+      } : null,
+      calls.length ? {
+        title: 'My service jobs',
+        rows: calls.slice(0, 6).map((c) => ({
+          key: String(c.id),
+          name: c.customer || c.complaintDescription || 'Service call',
+          note: [c.site, c.complaintDescription].filter(Boolean).join(' · '),
+          right: c.status || '',
+          alert: true,
+        })),
+      } : null,
+      openTasks.length ? {
+        title: 'Tasks',
+        rows: openTasks.slice(0, 6).map((t) => ({
+          key: String(t.id),
+          name: t.title || 'Task',
+          note: t.taskDate || '',
+          right: '',
+        })),
+      } : null,
+    ].filter(Boolean),
+  };
+}
+
+/* The super admin has no company of their own, so every figure is the
+   platform total across the companies on the plan. */
+async function platformDashboard() {
+  const res = await api.get('/api/companies/platform/usage');
+  const rows = (res && (res.usage || res.rows)) || [];
+  return {
+    kpis: [
+      { label: 'Companies', value: rows.length },
+      { label: 'Users', value: sum(rows, 'users') },
+      { label: 'Enquiries', value: sum(rows, 'enq') },
+      { label: 'Sales Orders', value: sum(rows, 'sos') },
+      { label: 'Ongoing Projects', value: sum(rows, 'ongoing') },
+      { label: 'Open Service Calls', value: sum(rows, 'svcOpen') },
+      { label: 'AMC Contracts', value: sum(rows, 'amc') },
+      { label: 'Billed', value: sum(rows, 'billed'), money: true },
+      { label: 'Collected', value: sum(rows, 'coll'), money: true },
+      { label: 'Outstanding', value: sum(rows, 'out'), money: true },
+    ],
+    lists: rows.length ? [{
+      title: 'By company',
+      rows: rows.map((r) => ({
+        key: String(r.companyId),
+        name: r.companyName || r.name || String(r.companyId),
+        note: `${num(r.users)} users · ${num(r.ongoing)} ongoing`,
+        right: money(num(r.out)),
+        alert: num(r.out) > 0,
+      })),
+    }] : [],
+  };
+}
+
+function sourceFor(role) {
+  if (role === 'inventory') return { key: 'dash-inventory', load: inventoryDashboard };
+  if (role === 'engineer' || role === 'service_eng') return { key: 'dash-mywork', load: myWorkDashboard };
+  if (role === 'super') return { key: 'dash-platform', load: platformDashboard };
+  return { key: 'dashboard', load: companyDashboard };
+}
+
 export default function HomeScreen() {
   const { user } = useAuth();
+  const role = (user && user.role) || '';
+  const source = sourceFor(role);
+
   const [dash, setDash] = useState(null);
   const [at, setAt] = useState(null);
   const [stale, setStale] = useState(false);
@@ -37,26 +199,26 @@ export default function HomeScreen() {
   const load = useCallback(async (quiet) => {
     if (!quiet) setLoading(true);
     try {
-      const res = await api.get('/api/dashboard');
-      const d = res.dashboard || res;
+      const d = await source.load();
       setDash(d); setAt(Date.now()); setStale(false); setError('');
-      writeCache('dashboard', d);
+      writeCache(source.key, d);
     } catch (err) {
       /* No signal: show the last copy and say how old it is. Never
          pretend it is live. */
-      const cached = await readCache('dashboard');
+      const cached = await readCache(source.key);
       if (cached) { setDash(cached.data); setAt(cached.at); setStale(true); setError(''); }
       else setError(err.message);
     } finally {
       setLoading(false); setRefreshing(false);
     }
-  }, []);
+  }, [source.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { load(); }, [load]);
 
   if (loading && !dash) return <Loading label="Loading your day" />;
 
   const kpis = (dash && dash.kpis) || [];
+  const lists = (dash && dash.lists) || [];
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -86,7 +248,24 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      {kpis.length === 0 ? (
+      {lists.map((l) => (
+        <View key={l.title} style={styles.card}>
+          <Text style={styles.cardTitle}>{l.title}</Text>
+          {l.rows.map((r, i) => (
+            <View key={r.key} style={[styles.row, i === 0 && { borderTopWidth: 0 }]}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={styles.rowName} numberOfLines={2}>{r.name}</Text>
+                {r.note ? <Text style={styles.rowNote} numberOfLines={1}>{r.note}</Text> : null}
+              </View>
+              {r.right ? (
+                <Text style={[styles.rowRight, r.alert && { color: colour.brand }]}>{r.right}</Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ))}
+
+      {kpis.length === 0 && lists.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.emptyTitle}>Nothing to show yet</Text>
           <Text style={styles.emptyBody}>
@@ -109,6 +288,11 @@ const styles = StyleSheet.create({
   kpiValue: { ...type.kpi, color: colour.text },
   kpiLabel: { ...type.tiny, color: colour.muted, marginTop: 3 },
   card: { backgroundColor: colour.surface, borderRadius: radius.md, padding: 16, marginTop: 14, ...shadow.card },
+  cardTitle: { ...type.title, fontSize: 15, color: colour.text, marginBottom: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: colour.line },
+  rowName: { ...type.body, color: colour.text },
+  rowNote: { ...type.tiny, color: colour.muted, marginTop: 2 },
+  rowRight: { ...type.small, color: colour.muted, fontWeight: '700' },
   emptyTitle: { ...type.title, fontSize: 15, color: colour.text, marginBottom: 6 },
   emptyBody: { ...type.body, color: colour.muted, lineHeight: 20 },
 });
