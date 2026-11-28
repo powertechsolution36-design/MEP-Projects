@@ -45,7 +45,6 @@ export default function StockScreen() {
   const [level, setLevel] = useState('');
   const [sort, setSort] = useState('name');
   const [sheet, setSheet] = useState(null);     // the item being looked at
-  const [picker, setPicker] = useState('');     // 'level' | 'sort' | ''
   const [form, setForm] = useState(null);       // { mode, item }
 
   const load = useCallback(async (quiet = false) => {
@@ -144,8 +143,6 @@ export default function StockScreen() {
 
   if (loading) return <Loading label="Loading stock" />;
 
-  const levelLabel = (LEVELS.find((l) => l.key === level) || LEVELS[0]).label;
-  const sortLabel = (SORTS.find((s) => s.key === sort) || SORTS[0]).label;
 
   return (
     <View style={styles.screen}>
@@ -178,15 +175,25 @@ export default function StockScreen() {
 
             <Search value={q} onChange={setQ} placeholder="Search name or code" />
 
+            {/* The same dropdown as everywhere else: the menu drops
+                under the control rather than opening a sheet. */}
             <View style={styles.filterRow}>
-              <Pressable style={styles.filterBtn} onPress={() => setPicker('level')}>
-                <Text style={styles.filterText} numberOfLines={1}>{levelLabel}</Text>
-                <Text style={styles.caret}>▾</Text>
-              </Pressable>
-              <Pressable style={styles.filterBtn} onPress={() => setPicker('sort')}>
-                <Text style={styles.filterText} numberOfLines={1}>{sortLabel}</Text>
-                <Text style={styles.caret}>▾</Text>
-              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Select
+                  value={level}
+                  onChange={setLevel}
+                  options={LEVELS}
+                  title="Show"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Select
+                  value={sort}
+                  onChange={setSort}
+                  options={SORTS}
+                  title="Sort by"
+                />
+              </View>
             </View>
 
             <Text style={styles.count}>
@@ -201,7 +208,7 @@ export default function StockScreen() {
             title="Nothing here"
             note={
               q ? `No item matches “${q}” on this shelf.`
-                : level ? `No ${levelLabel.toLowerCase()} item in this drawer.`
+                : level ? `No ${String(level).toLowerCase()} item in this drawer.`
                 : 'This drawer is empty for the division you are in.'
             }
           />
@@ -240,22 +247,6 @@ export default function StockScreen() {
         </Pressable>
       ) : null}
 
-      <PickerSheet
-        open={picker === 'level'}
-        title="Show"
-        options={LEVELS}
-        value={level}
-        onPick={(v) => { setLevel(v); setPicker(''); }}
-        onClose={() => setPicker('')}
-      />
-      <PickerSheet
-        open={picker === 'sort'}
-        title="Sort by"
-        options={SORTS}
-        value={sort}
-        onPick={(v) => { setSort(v); setPicker(''); }}
-        onClose={() => setPicker('')}
-      />
     </View>
   );
 }
@@ -347,23 +338,6 @@ function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjus
   );
 }
 
-function PickerSheet({ open, title, options, value, onPick, onClose }) {
-  if (!open) return null;
-  return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.picker}>
-        <Text style={styles.pickerTitle}>{title}</Text>
-        {options.map((o) => (
-          <Pressable key={o.key} style={styles.pickerRow} onPress={() => onPick(o.key)}>
-            <Text style={[styles.pickerText, o.key === value && styles.pickerTextOn]}>{o.label}</Text>
-            {o.key === value ? <Text style={styles.tick}>✓</Text> : null}
-          </Pressable>
-        ))}
-      </View>
-    </Modal>
-  );
-}
 
 /*
  * Which machines a PCB fits. The owner asked for it in these words:
@@ -542,13 +516,6 @@ const styles = StyleSheet.create({
   lockedText: { ...type.screen, color: colour.text },
 
   filterRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16 },
-  filterBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: colour.surface, borderWidth: 1, borderColor: colour.line,
-    borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 9, gap: 6,
-  },
-  filterText: { ...type.small, color: colour.text, fontWeight: '600', flexShrink: 1 },
-  caret: { color: colour.muted, fontSize: 11 },
 
   count: { ...type.small, color: colour.muted, paddingHorizontal: 16, paddingTop: 2 },
 
@@ -574,15 +541,6 @@ const styles = StyleSheet.create({
   sheetBlock: { backgroundColor: colour.surface, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 4, marginTop: 8 },
   none: { ...type.small, color: colour.muted, paddingVertical: 12 },
 
-  picker: {
-    position: 'absolute', left: 16, right: 16, bottom: 28,
-    backgroundColor: colour.surface, borderRadius: radius.lg, paddingVertical: 8,
-  },
-  pickerTitle: { ...type.small, color: colour.muted, fontWeight: '700', paddingHorizontal: 16, paddingVertical: 8, textTransform: 'uppercase', letterSpacing: 0.6 },
-  pickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 13 },
-  pickerText: { ...type.body, color: colour.text },
-  pickerTextOn: { color: colour.brand, fontWeight: '700' },
-  tick: { color: colour.brand, fontWeight: '700' },
   hint: { ...type.tiny, color: colour.muted },
   fitRow: {
     flexDirection: 'row', gap: 12, alignItems: 'flex-start',
