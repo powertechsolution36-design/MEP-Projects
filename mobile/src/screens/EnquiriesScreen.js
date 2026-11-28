@@ -85,6 +85,7 @@ export default function EnquiriesScreen({ route }) {
         state={state}
         rows={rows}
         noun={mode.noun}
+        plural={mode.plural}
         keyOf={(e) => String(e.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search name, phone or segment' }}
         filters={tabs ? <Chips options={tabs} value={status} onChange={setStatus} /> : null}

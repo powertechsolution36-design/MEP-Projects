@@ -55,15 +55,27 @@ export function useRecords(cacheKey, load, deps = []) {
  *   search     { value, onChange, placeholder } -- omit for no search
  *   filters    anything to render above the list
  *   noun       "project" -> "3 projects" and "No projects yet"
+ *   plural     only when adding "s" is wrong in a way pluralise() cannot
+ *              guess (an irregular word); "enquiry" and "city" are handled.
  */
+/*
+ * "2 enquirys" and "0 citys" were showing up because the count line just
+ * added an "s". A consonant before a final "y" becomes "ies"; a vowel
+ * before it does not ("day" -> "days").
+ */
+export function pluralise(noun) {
+  return /[^aeiou]y$/i.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
+}
+
 export function RecordList({
   state, rows, keyOf, renderItem, search, filters, noun = 'record',
-  emptyTitle, emptyNote, loadingLabel, footer, countSuffix = '',
+  plural: pluralProp, emptyTitle, emptyNote, loadingLabel, footer, countSuffix = '',
 }) {
-  if (state.loading) return <Loading label={loadingLabel || `Loading ${noun}s`} />;
+  const many = pluralProp || pluralise(noun);
+  if (state.loading) return <Loading label={loadingLabel || `Loading ${many}`} />;
 
   const n = rows.length;
-  const plural = n === 1 ? noun : `${noun}s`;
+  const plural = n === 1 ? noun : many;
 
   return (
     <View style={styles.screen}>
@@ -96,7 +108,7 @@ export function RecordList({
         renderItem={renderItem}
         ListEmptyComponent={
           <Empty
-            title={emptyTitle || (search && search.value ? 'Nothing matches' : `No ${noun}s yet`)}
+            title={emptyTitle || (search && search.value ? 'Nothing matches' : `No ${many} yet`)}
             note={emptyNote || (search && search.value ? 'Try a shorter search.' : undefined)}
           />
         }

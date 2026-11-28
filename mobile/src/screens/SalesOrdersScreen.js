@@ -54,6 +54,7 @@ export default function SalesOrdersScreen({ route }) {
         state={state}
         rows={rows}
         noun={closing ? 'order to close' : 'sales order'}
+        plural={closing ? 'orders to close' : 'sales orders'}
         keyOf={(s) => String(s.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search project, number or site' }}
         filters={<Chips options={divisionTabs(all)} value={div} onChange={setDiv} />}
