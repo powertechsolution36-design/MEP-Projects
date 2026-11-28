@@ -21,7 +21,8 @@
  * so the screen underneath stays one screen.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, RefreshControl, Pressable, StyleSheet } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { api } from '../api/client';
 import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
@@ -69,6 +70,7 @@ async function inventoryDashboard() {
     ],
     lists: low.length ? [{
       title: 'Running low',
+      to: { key: 'stock', label: 'Stock' },
       rows: low.slice(0, 8).map((i) => ({
         key: String(i.id),
         name: i.name || i.code,
@@ -86,63 +88,75 @@ async function inventoryDashboard() {
    their own daily tasks. A role that cannot reach one of them (an
    engineer has no service calls of their own) just contributes nothing
    rather than failing the whole screen. */
-async function myWorkDashboard() {
+async function myWorkDashboard(userId) {
   const safe = async (path, key) => {
     try {
       const r = await api.get(path);
       return (r && (r[key] || r.rows)) || [];
     } catch { return []; }
   };
-  const [projects, calls, tasks] = await Promise.all([
+  const [allProjects, calls, issues] = await Promise.all([
     safe('/api/projects', 'projects'),
     safe('/api/service-calls/mine', 'serviceCalls'),
-    safe('/api/daily-tasks', 'tasks'),
+    safe('/api/inventory/my-material', 'issues'),
   ]);
-  const openTasks = tasks.filter((t) => !t.done && !t.completedAt);
-  const points = projects.reduce((t, p) => {
-    const list = p.checklist || [];
-    return t + list.filter((c) => !c.done).length;
-  }, 0);
+  /* Same two filters the web app applies: projects assigned to me and not
+     finished, and material still out with me. */
+  const me = String(userId || '');
+  const projects = allProjects.filter((p) =>
+    (p.assignedEngineerIds || []).map(String).includes(me) && p.status !== 'Completed');
+  const material = issues.filter((x) => (Number(x.balance) || 0) > 0);
+  const today = new Date().toISOString().slice(0, 10);
+
   return {
     kpis: [
       { label: 'My Projects', value: projects.length },
-      { label: 'My Service Jobs', value: calls.length },
-      { label: 'Open Tasks', value: openTasks.length },
-      { label: 'Points Left', value: points },
+      { label: 'My Service Calls', value: calls.length },
     ],
     lists: [
-      projects.length ? {
-        title: 'My projects',
-        rows: projects.slice(0, 6).map((p) => {
+      {
+        title: 'My assigned projects',
+        to: { key: 'projects', label: 'My Projects' },
+        empty: 'No active projects assigned.',
+        rows: projects.map((p) => {
           const list = p.checklist || [];
+          const ups = p.executionUpdates || [];
+          const last = ups[ups.length - 1];
+          const next = last && last.nextActionDate ? String(last.nextActionDate).slice(0, 10) : '';
           return {
             key: String(p.id),
             name: p.name || 'Project',
-            note: [p.division, p.stage].filter(Boolean).join(' · '),
+            note: [p.division, p.stage, last && last.nextAction].filter(Boolean).join(' · '),
             right: list.length ? `${list.filter((c) => c.done).length}/${list.length}` : '',
+            alert: Boolean(next && next <= today),
           };
         }),
-      } : null,
-      calls.length ? {
-        title: 'My service jobs',
-        rows: calls.slice(0, 6).map((c) => ({
+      },
+      {
+        title: 'My service calls / PM jobs',
+        to: { key: 'myservice', label: 'My Service Jobs' },
+        empty: 'No open service calls assigned.',
+        rows: calls.map((c) => ({
           key: String(c.id),
-          name: c.customer || c.complaintDescription || 'Service call',
-          note: [c.site, c.complaintDescription].filter(Boolean).join(' · '),
+          name: c.customer || 'Service call',
+          note: [c.complaintNumber ? `PSC-${c.complaintNumber}` : null, c.type, c.site].filter(Boolean).join(' · '),
           right: c.status || '',
+          alert: c.status !== 'Completed',
+        })),
+      },
+      {
+        title: 'My material',
+        to: { key: 'mymaterial', label: 'My Material' },
+        empty: 'No returnable material pending with you.',
+        rows: material.map((x) => ({
+          key: String(x.id),
+          name: x.itemName || 'Item',
+          note: [x.site, x.date ? String(x.date).slice(0, 10) : null].filter(Boolean).join(' · '),
+          right: `${Number(x.balance) || 0} ${x.unit || ''}`.trim(),
           alert: true,
         })),
-      } : null,
-      openTasks.length ? {
-        title: 'Tasks',
-        rows: openTasks.slice(0, 6).map((t) => ({
-          key: String(t.id),
-          name: t.title || 'Task',
-          note: t.taskDate || '',
-          right: '',
-        })),
-      } : null,
-    ].filter(Boolean),
+      },
+    ],
   };
 }
 
@@ -166,6 +180,7 @@ async function platformDashboard() {
     ],
     lists: rows.length ? [{
       title: 'By company',
+      to: { key: 'companies', label: 'Companies' },
       rows: rows.map((r) => ({
         key: String(r.companyId),
         name: r.companyName || r.name || String(r.companyId),
@@ -177,17 +192,18 @@ async function platformDashboard() {
   };
 }
 
-function sourceFor(role) {
+function sourceFor(role, userId) {
   if (role === 'inventory') return { key: 'dash-inventory', load: inventoryDashboard };
-  if (role === 'engineer' || role === 'service_eng') return { key: 'dash-mywork', load: myWorkDashboard };
+  if (role === 'engineer' || role === 'service_eng') return { key: 'dash-mywork', load: () => myWorkDashboard(userId) };
   if (role === 'super') return { key: 'dash-platform', load: platformDashboard };
   return { key: 'dashboard', load: companyDashboard };
 }
 
 export default function HomeScreen() {
   const { user } = useAuth();
+  const navigation = useNavigation();
   const role = (user && user.role) || '';
-  const source = sourceFor(role);
+  const source = sourceFor(role, user && user.id);
 
   const [dash, setDash] = useState(null);
   const [at, setAt] = useState(null);
@@ -248,22 +264,40 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      {lists.map((l) => (
-        <View key={l.title} style={styles.card}>
-          <Text style={styles.cardTitle}>{l.title}</Text>
-          {l.rows.map((r, i) => (
-            <View key={r.key} style={[styles.row, i === 0 && { borderTopWidth: 0 }]}>
-              <View style={{ flex: 1, paddingRight: 10 }}>
-                <Text style={styles.rowName} numberOfLines={2}>{r.name}</Text>
-                {r.note ? <Text style={styles.rowNote} numberOfLines={1}>{r.note}</Text> : null}
+      {lists.map((l) => {
+        /* A row is the way in to the record, exactly as it is on the
+           website: tapping one opens the screen that can act on it. */
+        const open = l.to ? () => navigation.navigate('Screen', { key: l.to.key, label: l.to.label }) : null;
+        return (
+          <View key={l.title} style={styles.card}>
+            <Pressable onPress={open || undefined} disabled={!open}>
+              <View style={styles.cardHead}>
+                <Text style={styles.cardTitle}>{l.title}</Text>
+                {open ? <Text style={styles.cardOpen}>Open</Text> : null}
               </View>
-              {r.right ? (
-                <Text style={[styles.rowRight, r.alert && { color: colour.brand }]}>{r.right}</Text>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      ))}
+            </Pressable>
+            {l.rows.length === 0 ? (
+              <Text style={styles.rowNote}>{l.empty || 'Nothing here yet.'}</Text>
+            ) : l.rows.map((r, i) => (
+              <Pressable
+                key={r.key}
+                onPress={open || undefined}
+                disabled={!open}
+                style={({ pressed }) => [styles.row, i === 0 && { borderTopWidth: 0 }, pressed && open && { opacity: 0.6 }]}
+              >
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={styles.rowName} numberOfLines={2}>{r.name}</Text>
+                  {r.note ? <Text style={styles.rowNote} numberOfLines={1}>{r.note}</Text> : null}
+                </View>
+                {r.right ? (
+                  <Text style={[styles.rowRight, r.alert && { color: colour.brand }]}>{r.right}</Text>
+                ) : null}
+                {open ? <Text style={styles.chev}>›</Text> : null}
+              </Pressable>
+            ))}
+          </View>
+        );
+      })}
 
       {kpis.length === 0 && lists.length === 0 ? (
         <View style={styles.card}>
@@ -288,7 +322,10 @@ const styles = StyleSheet.create({
   kpiValue: { ...type.kpi, color: colour.text },
   kpiLabel: { ...type.tiny, color: colour.muted, marginTop: 3 },
   card: { backgroundColor: colour.surface, borderRadius: radius.md, padding: 16, marginTop: 14, ...shadow.card },
-  cardTitle: { ...type.title, fontSize: 15, color: colour.text, marginBottom: 4 },
+  cardHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 4 },
+  cardTitle: { ...type.title, fontSize: 15, color: colour.text },
+  cardOpen: { ...type.tiny, color: colour.brand, fontWeight: '700' },
+  chev: { ...type.body, color: colour.muted, marginLeft: 8 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: colour.line },
   rowName: { ...type.body, color: colour.text },
   rowNote: { ...type.tiny, color: colour.muted, marginTop: 2 },

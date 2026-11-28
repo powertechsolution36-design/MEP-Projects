@@ -128,10 +128,34 @@ export default function ServiceCallsScreen({ route }) {
   );
 }
 
+/* A call carries only engineerId; the name lives in the engineer list,
+   so the sheet resolves it the same way the assign form does. A role that
+   may not read that list simply leaves the row unnamed rather than
+   failing the whole sheet. */
+function useEngineerName(call) {
+  const id = call && call.engineerId ? String(call.engineerId) : '';
+  const [name, setName] = useState('');
+  useEffect(() => {
+    let live = true;
+    if (!id) { setName(''); return undefined; }
+    (async () => {
+      try {
+        const r = await api.get('/api/service-calls/engineer-candidates');
+        const list = (r && (r.candidates || r.engineers)) || [];
+        const hit = list.find((e) => String(e.id) === id);
+        if (live) setName((hit && hit.name) || '');
+      } catch { /* not permitted to read the list: leave it unnamed */ }
+    })();
+    return () => { live = false; };
+  }, [id]);
+  return name;
+}
+
 function CallSheet({ call, onClose, onChanged }) {
   const [form, setForm] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const engineerName = useEngineerName(call);
   if (!call) return null;
   const x = call;
   const r = x.report || {};
@@ -166,7 +190,7 @@ function CallSheet({ call, onClose, onChanged }) {
               { label: 'Complaint', value: x.complaintDescription || '—' },
               { label: 'Registered', value: when(x.registeredDate) },
               { label: 'Appointment', value: textOf(when(x.appointmentDate), x.appointmentTime) || '—' },
-              { label: 'Engineer', value: x.engineerName || 'Nobody yet' },
+              { label: 'Engineer', value: x.engineerName || engineerName || 'Nobody yet' },
               { label: 'Contact', value: textOf(x.contactName, x.contactDesignation) || '—' },
               { label: 'Phone', value: x.phone || '—' },
               { label: 'Address', value: x.site || '—' },
