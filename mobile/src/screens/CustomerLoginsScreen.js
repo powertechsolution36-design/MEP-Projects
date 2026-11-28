@@ -4,12 +4,13 @@
  * see (their projects, their AMC, or both).
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { Select } from '../components/Picker';
-import { colour, type } from '../theme';
+import { colour, radius, type } from '../theme';
 import { when, textOf } from '../lib/format';
 
 const COVERS = [
@@ -22,6 +23,7 @@ export default function CustomerLoginsScreen() {
   const [q, setQ] = useState('');
   const [tab, setTab] = useState('');
   const [open, setOpen] = useState(null);
+  const [inviting, setInviting] = useState(false);
 
   const state = useRecords('customeraccounts', async () => {
     const r = await api.get('/api/customer-accounts');
@@ -61,6 +63,11 @@ export default function CustomerLoginsScreen() {
         keyOf={(a) => String(a.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search name, email or client' }}
         filters={<Chips options={tabs} value={tab} onChange={setTab} />}
+        footer={
+          <Pressable style={styles.fab} onPress={() => setInviting(true)}>
+            <Text style={styles.fabText}>Invite a customer</Text>
+          </Pressable>
+        }
         emptyNote="When a client signs up for the portal they wait here for approval."
         renderItem={({ item: a }) => (
           <Card style={styles.row} onPress={() => setOpen(a)}>
@@ -80,6 +87,10 @@ export default function CustomerLoginsScreen() {
         )}
       />
 
+      {inviting ? (
+        <InviteForm onClose={() => setInviting(false)} onDone={() => { setInviting(false); state.reload(true); }} />
+      ) : null}
+
       <AccountSheet
         account={open}
         onClose={() => setOpen(null)}
@@ -93,6 +104,7 @@ function AccountSheet({ account, onClose, onChanged }) {
   const [cover, setCover] = useState((account && account.cover) || 'projects');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [linking, setLinking] = useState(false);
   if (!account) return null;
   const a = account;
 
@@ -133,6 +145,8 @@ function AccountSheet({ account, onClose, onChanged }) {
               disabled={!!busy}
             />
           ) : null}
+          <Button label="Choose which projects they see" tone="plain"
+            onPress={() => setLinking(true)} disabled={!!busy} />
           {a.status !== 'Approved' ? (
             <Button
               label={busy === 'approve' ? 'Approving…' : 'Approve this login'}
@@ -147,9 +161,112 @@ function AccountSheet({ account, onClose, onChanged }) {
               disabled={!!busy}
             />
           )}
+          {linking ? (
+            <LinkProjectsForm
+              account={a}
+              onClose={() => setLinking(false)}
+              onDone={() => { setLinking(false); onChanged(); }}
+            />
+          ) : null}
         </>
       }
     />
+  );
+}
+
+function LinkProjectsForm({ account, onClose, onDone }) {
+  const candidates = useRecords(`ca-projects-${account.id}`, async () => {
+    const r = await api.get(`/api/customer-accounts/${account.id}/project-candidates`);
+    return (r && (r.projects || r.candidates)) || [];
+  }, [account.id]);
+  const [picked, setPicked] = useState((account.projectIds || []).map(String));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const list = candidates.data || [];
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  return (
+    <FormSheet title="Which projects they see" onClose={onClose}>
+      <Text style={styles.hint}>Tap to add or remove. They see only what is ticked.</Text>
+      {candidates.loading ? <Text style={styles.hint}>Loading projects…</Text> : null}
+      {list.map((pr) => {
+        const on = picked.includes(String(pr.id));
+        return (
+          <Pressable key={pr.id} style={styles.pick} onPress={() => toggle(String(pr.id))}>
+            <View style={[styles.box, on && styles.boxOn]}>{on ? <Text style={styles.boxTick}>✓</Text> : null}</View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pickText} numberOfLines={2}>{pr.name}</Text>
+              <Text style={styles.hint}>{textOf(pr.division, pr.stage)}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+      {!candidates.loading && !list.length ? <Banner text="This client has no projects on file." /> : null}
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save what they can see'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try { await api.put(`/api/customer-accounts/${account.id}/projects`, { projectIds: picked }); onDone(); }
+          catch (e) { setErr((e && e.message) || 'Could not save it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
+function InviteForm({ onClose, onDone }) {
+  const invites = useRecords('ca-invites', async () => {
+    const r = await api.get('/api/customer-accounts/invites');
+    return (r && (r.invites || r.rows)) || [];
+  });
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const list = invites.data || [];
+
+  const run = async (tag, fn, fail) => {
+    setErr(''); setBusy(tag);
+    try { await fn(); invites.reload(true); }
+    catch (e) { setErr((e && e.message) || fail); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <FormSheet title="Invite a customer" onClose={onClose}>
+      <Field label="Their email" value={email} onChange={setEmail} keyboard="email-address" placeholder="name@firm.com" />
+      <Field label="Their name" value={name} onChange={setName} placeholder="Who it is for" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy === 'send' ? 'Sending…' : 'Send the invitation'} disabled={!!busy}
+        onPress={() => {
+          if (!email.trim()) return setErr('Enter their email.');
+          run('send', async () => {
+            await api.post('/api/customer-accounts/invites', { email: email.trim(), name: name.trim() || undefined });
+            setEmail(''); setName('');
+          }, 'Could not send the invitation.');
+        }} />
+
+      <Text style={styles.heading}>INVITATIONS SENT</Text>
+      {list.length ? list.map((v) => (
+        <View key={v.id} style={styles.inviteRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pickText} numberOfLines={1}>{v.email}</Text>
+            <Text style={styles.hint}>{textOf(v.name, v.status, when(v.createdAt))}</Text>
+          </View>
+          {v.status !== 'Revoked' ? (
+            <Pressable onPress={() => confirmDelete({
+              what: 'this invitation',
+              detail: `${v.email} will no longer be able to use the link.`,
+              onYes: () => run('rev', () => api.post(`/api/customer-accounts/invites/${v.id}/revoke`, {}), 'Could not revoke it.'),
+            })}>
+              <Text style={styles.revoke}>Revoke</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )) : <Text style={styles.hint}>None sent yet.</Text>}
+
+      <Button label="Done" tone="plain" onPress={onDone} disabled={!!busy} />
+    </FormSheet>
   );
 }
 
@@ -159,4 +276,19 @@ const styles = StyleSheet.create({
   note: { ...type.tiny, color: colour.muted },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   chev: { ...type.title, color: colour.muted },
+  hint: { ...type.tiny, color: colour.muted },
+  heading: { ...type.small, color: colour.muted, fontWeight: '700', letterSpacing: 0.6, marginTop: 8 },
+  pick: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', backgroundColor: colour.surface, borderRadius: radius.md, padding: 13 },
+  pickText: { ...type.body, color: colour.text },
+  box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colour.line, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  boxOn: { backgroundColor: colour.ok, borderColor: colour.ok },
+  boxTick: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  inviteRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colour.surface, borderRadius: radius.md, padding: 13 },
+  revoke: { ...type.small, color: colour.danger, fontWeight: '700' },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

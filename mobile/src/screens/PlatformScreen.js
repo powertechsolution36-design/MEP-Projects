@@ -7,10 +7,11 @@
  * apart. Which one you get comes from the menu key.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { Select } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, textOf } from '../lib/format';
@@ -34,6 +35,7 @@ export default function PlatformScreen({ route }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(null);
+  const [adding, setAdding] = useState(false);
 
   const state = useRecords('platform', async () => {
     const [c, u] = await Promise.all([
@@ -152,6 +154,13 @@ export default function PlatformScreen({ route }) {
         search={{ value: q, onChange: setQ, placeholder: 'Search company or city' }}
         filters={tabs ? <Chips options={tabs} value={status} onChange={setStatus} /> : null}
         countSuffix={totals ? ` · ${money(totals.sales)} booked` : ''}
+        footer={
+          which === 'companies' ? (
+            <Pressable style={styles.fab} onPress={() => setAdding(true)}>
+              <Text style={styles.fabText}>New company</Text>
+            </Pressable>
+          ) : null
+        }
         emptyTitle={which === 'expiring' ? 'Nothing expiring' : undefined}
         emptyNote={which === 'expiring' ? `No subscription ends within ${EXPIRY_WINDOW_DAYS} days.` : undefined}
         renderItem={({ item: c }) => {
@@ -190,14 +199,31 @@ export default function PlatformScreen({ route }) {
         }}
       />
 
-      <CompanySheet entry={open} onClose={() => setOpen(null)} />
+      <CompanySheet
+        entry={open}
+        onClose={() => setOpen(null)}
+        onChanged={() => { setOpen(null); state.reload(true); }}
+      />
+
+      {adding ? (
+        <CompanyForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); state.reload(true); }} />
+      ) : null}
     </>
   );
 }
 
-function CompanySheet({ entry, onClose }) {
+function CompanySheet({ entry, onClose, onChanged }) {
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
   if (!entry) return null;
   const { company: c, usage: u } = entry;
+
+  const run = async (tag, fn, fail) => {
+    setErr(''); setBusy(tag);
+    try { await fn(); onChanged(); }
+    catch (e) { setErr((e && e.message) || fail); }
+    finally { setBusy(''); }
+  };
   return (
     <DetailSheet
       open
@@ -236,7 +262,81 @@ function CompanySheet({ entry, onClose }) {
           empty: 'No usage figures for this company.',
         },
       ]}
+      actions={
+        <>
+          {err ? <Banner text={err} tone="danger" /> : null}
+          {['Trial', 'Suspended'].includes(c.status) ? (
+            <Button label={busy === 'on' ? 'Saving…' : 'Make them Active'} disabled={!!busy}
+              onPress={() => run('on', () => api.post(`/api/companies/${c.id}/status`, { status: 'Active' }), 'Could not change the status.')} />
+          ) : null}
+          {c.status !== 'Suspended' ? (
+            <Button label={busy === 'off' ? 'Saving…' : 'Suspend them'} tone="plain" disabled={!!busy}
+              onPress={() => run('off', () => api.post(`/api/companies/${c.id}/status`, { status: 'Suspended' }), 'Could not suspend them.')} />
+          ) : null}
+          <Button
+            label={busy === 'del' ? 'Deleting…' : 'Delete this company'}
+            tone="plain" disabled={!!busy}
+            onPress={() => confirmDelete({
+              what: 'this company',
+              detail: `${c.name} and everything in their account goes. This cannot be undone.`,
+              onYes: () => run('del', () => api.del(`/api/companies/${c.id}`), 'Could not delete them.'),
+            })}
+          />
+        </>
+      }
     />
+  );
+}
+
+function CompanyForm({ onClose, onDone }) {
+  const [name, setName] = useState('');
+  const [city, setCity] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [gstNumber, setGst] = useState('');
+  const [adminName, setAdminName] = useState('');
+  const [adminUsername, setAdminUsername] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  return (
+    <FormSheet title="New company" onClose={onClose}>
+      <Text style={styles.hint}>
+        A company starts on trial, with one admin login so somebody can get in.
+      </Text>
+      <Field label="Company name" value={name} onChange={setName} />
+      <Field label="City" value={city} onChange={setCity} />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
+      <Field label="Email" value={email} onChange={setEmail} keyboard="email-address" />
+      <Field label="Address" value={address} onChange={setAddress} multiline />
+      <Field label="GST number" value={gstNumber} onChange={setGst} />
+      <Text style={styles.heading}>THEIR ADMIN LOGIN</Text>
+      <Field label="Name" value={adminName} onChange={setAdminName} />
+      <Field label="Username" value={adminUsername} onChange={setAdminUsername} />
+      <Field label="Password" value={adminPassword} onChange={setAdminPassword} hint="At least six characters." />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Creating…' : 'Create the company'} disabled={busy}
+        onPress={async () => {
+          if (!name.trim()) return setErr('Give the company a name.');
+          if (!adminUsername.trim() || adminPassword.length < 6) {
+            return setErr('The admin needs a username and a password of at least six characters.');
+          }
+          setErr(''); setBusy(true);
+          try {
+            await api.post('/api/companies', {
+              company: {
+                name: name.trim(), city: city.trim(), phone: phone.trim(),
+                email: email.trim(), address: address.trim(), gstNumber: gstNumber.trim(),
+              },
+              admin: { name: adminName.trim() || name.trim(), username: adminUsername.trim(), password: adminPassword },
+            });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not create the company.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
   );
 }
 
@@ -248,4 +348,12 @@ const styles = StyleSheet.create({
   big: { ...type.body, color: colour.text, fontWeight: '700' },
   unit: { ...type.tiny, color: colour.muted },
   chev: { ...type.title, color: colour.muted },
+  hint: { ...type.small, color: colour.muted, lineHeight: 19 },
+  heading: { ...type.small, color: colour.muted, fontWeight: '700', letterSpacing: 0.6, marginTop: 8 },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

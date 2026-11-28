@@ -15,7 +15,9 @@ import { api } from '../api/client';
 import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
-import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row } from '../components/ui';
+import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row, Button } from '../components/ui';
+import { Select } from '../components/Picker';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import {
   ITEM_DIVISIONS, ITEM_GROUPS, UNSORTED, UNSHELVED, SUB_TABS_BY_GROUP, PM_DIVISION,
@@ -42,6 +44,7 @@ export default function StockScreen() {
   const [sort, setSort] = useState('name');
   const [sheet, setSheet] = useState(null);     // the item being looked at
   const [picker, setPicker] = useState('');     // 'level' | 'sort' | ''
+  const [form, setForm] = useState(null);       // { mode, item }
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -201,7 +204,7 @@ export default function StockScreen() {
             }
           />
         }
-        contentContainerStyle={{ paddingBottom: 28 }}
+        contentContainerStyle={{ paddingBottom: 96 }}
       />
 
       <ItemSheet
@@ -209,7 +212,27 @@ export default function StockScreen() {
         onClose={() => setSheet(null)}
         catName={catName}
         locName={locName}
+        onEdit={(i) => { setSheet(null); setForm({ mode: 'edit', item: i }); }}
+        onAdjust={(i) => { setSheet(null); setForm({ mode: 'adjust', item: i }); }}
+        onChanged={() => { setSheet(null); load(true); }}
       />
+
+      {form ? (
+        <ItemForm
+          mode={form.mode}
+          item={form.item}
+          categories={categories}
+          locations={locations}
+          division={division}
+          group={group}
+          onClose={() => setForm(null)}
+          onDone={() => { setForm(null); load(true); }}
+        />
+      ) : null}
+
+      <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', item: null })}>
+        <Text style={styles.fabText}>Add a stock item</Text>
+      </Pressable>
 
       <PickerSheet
         open={picker === 'level'}
@@ -253,7 +276,9 @@ function ItemRow({ item, onPress }) {
   );
 }
 
-function ItemSheet({ item, onClose, catName, locName }) {
+function ItemSheet({ item, onClose, catName, locName, onEdit, onAdjust, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   if (!item) return null;
   const state = stockState(item);
   const stock = item.stockByLocation || {};
@@ -288,6 +313,26 @@ function ItemSheet({ item, onClose, catName, locName }) {
               ? places.map(([id, v]) => <Row key={id} label={locName[id] || 'Unknown location'} value={String(v)} />)
               : <Text style={styles.none}>No stock in any location.</Text>}
           </View>
+
+          {err ? <View style={{ marginTop: 14 }}><Banner text={err} tone="danger" /></View> : null}
+          <View style={{ marginTop: 20, gap: 10 }}>
+            <Button label="Adjust the quantity" onPress={() => onAdjust(item)} disabled={busy} />
+            <Button label="Edit this item" tone="plain" onPress={() => onEdit(item)} disabled={busy} />
+            <Button
+              label={busy ? 'Deleting…' : 'Delete this item'}
+              tone="plain" disabled={busy}
+              onPress={() => confirmDelete({
+                what: 'this stock item',
+                detail: `${item.name} will be removed from the stock list.`,
+                onYes: async () => {
+                  setErr(''); setBusy(true);
+                  try { await api.del(`/api/inventory/items/${item.id}`); onChanged(); }
+                  catch (e) { setErr((e && e.message) || 'Could not delete the item.'); }
+                  finally { setBusy(false); }
+                },
+              })}
+            />
+          </View>
         </ScrollView>
       </View>
     </Modal>
@@ -309,6 +354,115 @@ function PickerSheet({ open, title, options, value, onPick, onClose }) {
         ))}
       </View>
     </Modal>
+  );
+}
+
+const ADJUSTMENTS = ['Purchase In', 'Opening Stock', 'Damage / Write-off', 'Adjustment'];
+const UNITS = ['Nos', 'Mtr', 'Kg', 'Ltr', 'Set', 'Box', 'Lot'];
+
+function ItemForm({ mode, item, categories, locations, division, group, onClose, onDone }) {
+  const i = item || {};
+  const isAdjust = mode === 'adjust';
+
+  const [code, setCode] = useState(i.code || '');
+  const [name, setName] = useState(i.name || '');
+  const [categoryId, setCategoryId] = useState(i.categoryId ? String(i.categoryId) : '');
+  const [unit, setUnit] = useState(i.unit || 'Nos');
+  const [itemDivision, setDivision] = useState(i.division || division || 'HVAC');
+  const [itemGroup, setGroup] = useState(i.group || (group === UNSORTED ? '' : group) || '');
+  const [subGroup, setSubGroup] = useState(i.subGroup || '');
+  const [minimumStockLevel, setMin] = useState(i.minimumStockLevel !== undefined ? String(i.minimumStockLevel) : '0');
+  const [ratePerUnit, setRate] = useState(i.ratePerUnit !== undefined ? String(i.ratePerUnit) : '');
+  const [returnable, setReturnable] = useState(i.returnable ? 'yes' : 'no');
+
+  /* adjustment */
+  const [type, setType] = useState(ADJUSTMENTS[0]);
+  const [quantity, setQuantity] = useState('');
+  const [locationId, setLocationId] = useState(String((locations[0] && locations[0].id) || ''));
+  const [remark, setRemark] = useState('');
+
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const shelves = SUB_TABS_BY_GROUP[itemGroup] || [];
+  /* Split is two shelves on the server even though the tabs show one. */
+  const shelfOptions = itemGroup === 'Machines'
+    ? ['Indoor', 'Outdoor', 'Panels', 'Remote', 'Split Indoor', 'Split Outdoor']
+    : shelves;
+
+  const save = async () => {
+    setErr(''); setBusy(true);
+    try {
+      if (isAdjust) {
+        const q = Number(quantity);
+        if (!q) { setErr('Enter a quantity.'); setBusy(false); return; }
+        if (!locationId) { setErr('Choose the location.'); setBusy(false); return; }
+        await api.post(`/api/inventory/items/${i.id}/adjust`, {
+          type, quantity: q, locationId, remark: remark.trim() || undefined,
+        });
+      } else {
+        if (!name.trim()) { setErr('Give the item a name.'); setBusy(false); return; }
+        const body = {
+          code: code.trim(),
+          name: name.trim(),
+          categoryId: categoryId || null,
+          unit,
+          division: itemDivision,
+          group: itemGroup,
+          subGroup,
+          minimumStockLevel: Number(minimumStockLevel) || 0,
+          ratePerUnit: Number(ratePerUnit) || 0,
+          returnable: returnable === 'yes',
+        };
+        if (mode === 'new') await api.post('/api/inventory/items', body);
+        else await api.put(`/api/inventory/items/${i.id}`, body);
+      }
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save that.'); }
+    finally { setBusy(false); }
+  };
+
+  if (isAdjust) {
+    const at = Number((i.stockByLocation || {})[locationId]) || 0;
+    return (
+      <FormSheet title={`Adjust ${i.name}`} onClose={onClose} height="82%">
+        <Select label="Why" value={type} onChange={setType} options={ADJUSTMENTS.map((a) => ({ key: a, label: a }))} />
+        <Select label="Where" value={locationId} onChange={setLocationId}
+          options={locations.map((l) => ({ key: String(l.id), label: l.name }))} />
+        <Text style={styles.hint}>{at} {i.unit || ''} there now.</Text>
+        <Field label="Quantity" value={quantity} onChange={setQuantity} keyboard="numeric"
+          hint="Damage and write-off take stock away; the rest add it." />
+        <Field label="Remark" value={remark} onChange={setRemark} multiline />
+        {err ? <Banner text={err} tone="danger" /> : null}
+        <Button label={busy ? 'Saving…' : 'Record the adjustment'} onPress={save} disabled={busy} />
+      </FormSheet>
+    );
+  }
+
+  return (
+    <FormSheet title={mode === 'new' ? 'Add a stock item' : `Edit ${i.name}`} onClose={onClose}>
+      <Field label="Name" value={name} onChange={setName} placeholder="Samsung Hi-Wall Indoor Unit 2.0 TR" />
+      <Field label="Code" value={code} onChange={setCode} placeholder="AM056TNQDKH/TL" hint="No spaces in a code." />
+      <Select label="Division" value={itemDivision} onChange={setDivision}
+        options={[...ITEM_DIVISIONS, 'Common'].map((d) => ({ key: d, label: d === 'Common' ? 'Common — all divisions' : d }))} />
+      <Select label="Drawer" value={itemGroup} onChange={(g) => { setGroup(g); setSubGroup(''); }}
+        options={[{ key: '', label: 'Not sorted yet' }, ...ITEM_GROUPS.map((g) => ({ key: g, label: g }))]} />
+      {shelfOptions.length ? (
+        <Select label="Shelf" value={subGroup} onChange={setSubGroup}
+          options={[{ key: '', label: 'Not shelved yet' }, ...shelfOptions.map((x) => ({ key: x, label: x }))]} />
+      ) : null}
+      <Select label="Category" value={categoryId} onChange={setCategoryId}
+        options={[{ key: '', label: 'None' }, ...categories.map((c) => ({ key: String(c.id), label: c.name }))]} />
+      <Select label="Unit" value={unit} onChange={setUnit} options={UNITS.map((u) => ({ key: u, label: u }))} />
+      <Field label="Minimum level" value={minimumStockLevel} onChange={setMin} keyboard="numeric"
+        hint="Anything at or below five already reads as low stock." />
+      <Field label="Rate per unit" value={ratePerUnit} onChange={setRate} keyboard="numeric" />
+      <Select label="Comes back after a job" value={returnable} onChange={setReturnable}
+        options={[{ key: 'no', label: 'No — consumed' }, { key: 'yes', label: 'Yes — returnable' }]} />
+      {itemGroup === 'Permanent Stock' ? <Banner text="Permanent Stock is always returnable." /> : null}
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : mode === 'new' ? 'Add the item' : 'Save the item'} onPress={save} disabled={busy} />
+    </FormSheet>
   );
 }
 
@@ -361,4 +515,11 @@ const styles = StyleSheet.create({
   pickerText: { ...type.body, color: colour.text },
   pickerTextOn: { color: colour.brand, fontWeight: '700' },
   tick: { color: colour.brand, fontWeight: '700' },
+  hint: { ...type.tiny, color: colour.muted },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

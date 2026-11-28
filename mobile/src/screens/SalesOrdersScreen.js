@@ -8,12 +8,14 @@
  * it is given rather than deciding for itself who may see what.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
-import { colour, type } from '../theme';
-import { money, rupees, when, toneFor, divisionTabs, textOf } from '../lib/format';
+import { Select } from '../components/Picker';
+import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { colour, radius, type } from '../theme';
+import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 export default function SalesOrdersScreen({ route }) {
   const closing = ((route && route.params && route.params.key) || 'sos') === 'soclosing';
@@ -21,6 +23,7 @@ export default function SalesOrdersScreen({ route }) {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
+  const [form, setForm] = useState(null);
 
   const state = useRecords(closing ? 'so-closing' : 'so-all', async () => {
     const r = await api.get(closing ? '/api/sales-orders/closing' : '/api/sales-orders');
@@ -51,6 +54,13 @@ export default function SalesOrdersScreen({ route }) {
         keyOf={(s) => String(s.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search project, number or site' }}
         filters={<Chips options={divisionTabs(all)} value={div} onChange={setDiv} />}
+        footer={
+          closing ? null : (
+            <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new' })}>
+              <Text style={styles.fabText}>New sales order</Text>
+            </Pressable>
+          )
+        }
         emptyTitle={closing ? 'Nothing waiting to close' : undefined}
         emptyNote={closing ? 'An order appears here once its work is finished.' : undefined}
         renderItem={({ item: s }) => (
@@ -75,15 +85,26 @@ export default function SalesOrdersScreen({ route }) {
         order={open}
         closing={closing}
         onClose={() => setOpen(null)}
+        onEdit={(o) => { setOpen(null); setForm({ mode: 'edit', order: o }); }}
         onChanged={() => { setOpen(null); state.reload(true); }}
       />
+
+      {form ? (
+        <OrderForm
+          mode={form.mode}
+          order={form.order}
+          onClose={() => setForm(null)}
+          onDone={() => { setForm(null); state.reload(true); }}
+        />
+      ) : null}
     </>
   );
 }
 
-function OrderSheet({ order, closing, onClose, onChanged }) {
+function OrderSheet({ order, closing, onClose, onEdit, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [raising, setRaising] = useState(null);
   if (!order) return null;
   const s = order;
 
@@ -146,16 +167,155 @@ function OrderSheet({ order, closing, onClose, onChanged }) {
         },
       ]}
       actions={
-        closing ? (
-          <>
-            {err ? <Banner text={err} tone="danger" /> : null}
-            {s.closedAt
-              ? <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen the order'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
-              : <Button label={busy === 'close' ? 'Closing…' : 'Close the order'} onPress={() => act('close')} disabled={!!busy} />}
-          </>
-        ) : null
+        <>
+          {err ? <Banner text={err} tone="danger" /> : null}
+          {s.closedAt
+            ? <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen the order'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
+            : <Button label={busy === 'close' ? 'Closing…' : 'Close the order'} onPress={() => act('close')} disabled={!!busy} />}
+          <Button label="Edit this order" tone="plain" onPress={() => onEdit(s)} disabled={!!busy} />
+          {(s.milestones || s.paymentMilestones || []).length ? (
+            <Button label="Raise a milestone to finance" tone="plain" onPress={() => setRaising(s)} disabled={!!busy} />
+          ) : null}
+          <Button
+            label={busy === 'del' ? 'Deleting…' : 'Delete this order'}
+            tone="plain" disabled={!!busy}
+            onPress={() => confirmDelete({
+              what: 'this sales order',
+              detail: `${s.projectName || 'It'} will be removed.`,
+              onYes: async () => {
+                setErr(''); setBusy('del');
+                try { await api.del(`/api/sales-orders/${s.id}`); onChanged(); }
+                catch (e) { setErr((e && e.message) || 'Could not delete it.'); }
+                finally { setBusy(''); }
+              },
+            })}
+          />
+          {raising ? (
+            <RaiseForm order={raising} onClose={() => setRaising(null)} onDone={() => { setRaising(null); onChanged(); }} />
+          ) : null}
+        </>
       }
     />
+  );
+}
+
+function RaiseForm({ order, onClose, onDone }) {
+  const list = order.milestones || order.paymentMilestones || [];
+  const [i, setI] = useState('0');
+  const [note, setNote] = useState('');
+  const [dueByDate, setDue] = useState('');
+  const [priority, setPriority] = useState('Normal');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  return (
+    <FormSheet title="Raise a milestone to finance" onClose={onClose} height="72%">
+      <Select label="Which milestone" value={i} onChange={setI}
+        options={list.map((m, k) => ({
+          key: String(k),
+          label: m.description || `Milestone ${k + 1}`,
+          note: textOf(rupees(m.amount), m.received ? 'already received' : null),
+        }))} />
+      <Field label="Collect by" value={dueByDate} onChange={setDue} placeholder="YYYY-MM-DD" />
+      <Select label="Priority" value={priority} onChange={setPriority}
+        options={[{ key: 'Normal', label: 'Normal' }, { key: 'Urgent', label: 'Urgent' }]} />
+      <Field label="Note for finance" value={note} onChange={setNote} multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Raising…' : 'Raise it'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try {
+            await api.post(`/api/sales-orders/${order.id}/milestones/${i}/raise`, {
+              note: note.trim() || undefined,
+              dueByDate: dueByDate.trim() || undefined,
+              priority,
+            });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not raise it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
+function OrderForm({ mode, order, onClose, onDone }) {
+  const o = order || {};
+  const [projectName, setName] = useState(o.projectName || '');
+  const [division, setDivision] = useState(o.division || 'HVAC');
+  const [siteAddress, setSite] = useState(o.siteAddress || '');
+  const [startDate, setStart] = useState(o.startDate ? String(o.startDate).slice(0, 10) : '');
+  const [endDate, setEnd] = useState(o.endDate ? String(o.endDate).slice(0, 10) : '');
+  const [salesTeam, setSales] = useState(o.salesTeam || '');
+  const [projectTeam, setTeam] = useState(o.projectTeam || '');
+  const [totalCost, setTotal] = useState(o.totalCost !== undefined ? String(o.totalCost) : '');
+  const [highSideSelling, setHss] = useState(o.highSideSelling !== undefined ? String(o.highSideSelling) : '');
+  const [highSidePurchase, setHsp] = useState(o.highSidePurchase !== undefined ? String(o.highSidePurchase) : '');
+  const [lowSideCost, setLsc] = useState(o.lowSideCost !== undefined ? String(o.lowSideCost) : '');
+  const [lowSideTargetExpense, setLst] = useState(o.lowSideTargetExpense !== undefined ? String(o.lowSideTargetExpense) : '');
+  const [crucialPoints, setCrucial] = useState(o.crucialPoints || '');
+  const [termsAndConditions, setTerms] = useState(o.termsAndConditions || '');
+  const [milestones, setMilestones] = useState(
+    (o.milestones || o.paymentMilestones || []).map((m) => ({
+      description: m.description || '', amount: m.amount !== undefined ? String(m.amount) : '',
+    }))
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!projectName.trim()) return setErr('Give the order a project name.');
+    setErr(''); setBusy(true);
+    const body = {
+      projectName: projectName.trim(), division, siteAddress: siteAddress.trim(),
+      startDate: startDate.trim() || undefined, endDate: endDate.trim() || undefined,
+      salesTeam: salesTeam.trim(), projectTeam: projectTeam.trim(),
+      totalCost: Number(totalCost) || 0,
+      highSideSelling: Number(highSideSelling) || 0,
+      highSidePurchase: Number(highSidePurchase) || 0,
+      lowSideCost: Number(lowSideCost) || 0,
+      lowSideTargetExpense: Number(lowSideTargetExpense) || 0,
+      crucialPoints: crucialPoints.trim(),
+      termsAndConditions: termsAndConditions.trim(),
+      paymentMilestones: milestones
+        .filter((m) => (m.description || '').trim())
+        .map((m) => ({ description: m.description.trim(), amount: Number(m.amount) || 0 })),
+    };
+    try {
+      if (mode === 'new') await api.post('/api/sales-orders', body);
+      else await api.patch(`/api/sales-orders/${o.id}`, body);
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the order.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title={mode === 'new' ? 'New sales order' : 'Edit the order'} onClose={onClose}>
+      <Field label="Project name" value={projectName} onChange={setName} />
+      <Select label="Division" value={division} onChange={setDivision} options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      <Field label="Site address" value={siteAddress} onChange={setSite} multiline />
+      <Field label="Starts" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
+      <Field label="Ends" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <Field label="Sales team" value={salesTeam} onChange={setSales} />
+      <Field label="Project team" value={projectTeam} onChange={setTeam} />
+      <Field label="Total cost" value={totalCost} onChange={setTotal} keyboard="numeric" />
+      <Field label="High side selling" value={highSideSelling} onChange={setHss} keyboard="numeric" />
+      <Field label="High side purchase" value={highSidePurchase} onChange={setHsp} keyboard="numeric" />
+      <Field label="Low side cost" value={lowSideCost} onChange={setLsc} keyboard="numeric" />
+      <Field label="Low side target expense" value={lowSideTargetExpense} onChange={setLst} keyboard="numeric" />
+      <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
+        blank={{ description: '', amount: '' }} addLabel="Add a milestone"
+        render={(row, set) => (
+          <>
+            <Field label="Stage" value={row.description} onChange={set('description')} placeholder="Advance with the order" />
+            <Field label="Amount" value={row.amount} onChange={set('amount')} keyboard="numeric" />
+          </>
+        )} />
+      <Field label="Crucial points" value={crucialPoints} onChange={setCrucial} multiline />
+      <Field label="Terms and conditions" value={termsAndConditions} onChange={setTerms} multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : mode === 'new' ? 'Create the order' : 'Save the changes'}
+        onPress={save} disabled={busy} />
+    </FormSheet>
   );
 }
 
@@ -165,4 +325,10 @@ const styles = StyleSheet.create({
   note: { ...type.tiny, color: colour.muted },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   chev: { ...type.title, color: colour.muted },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

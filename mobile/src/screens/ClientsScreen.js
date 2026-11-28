@@ -11,9 +11,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, Linking, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
-import { Card, Pill, Chips, Empty, Banner } from '../components/ui';
+import { Card, Pill, Chips, Empty, Banner, Button } from '../components/ui';
+import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
 import Loading from '../components/Loading';
 import { colour, radius, type } from '../theme';
+import { Select } from '../components/Picker';
 
 const DIVISIONS = ['HVAC', 'Solar', 'MEP'];
 
@@ -37,6 +39,8 @@ export default function ClientsScreen() {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
+  const [form, setForm] = useState(null);   // { mode:'new'|'edit', client }
+  const [importing, setImporting] = useState(false);
 
   const state = useRecords('clients', async () => {
     const r = await api.get('/api/clients');
@@ -101,9 +105,39 @@ export default function ClientsScreen() {
             <Text style={styles.chev}>›</Text>
           </Card>
         )}
+        footer={
+          <View style={styles.fabRow}>
+            <Pressable style={[styles.fab, styles.fabIn]} onPress={() => setForm({ mode: 'new', client: null })}>
+              <Text style={styles.fabText}>New client</Text>
+            </Pressable>
+            <Pressable style={[styles.fab, styles.fabIn, styles.fabPlain]} onPress={() => setImporting(true)}>
+              <Text style={[styles.fabText, { color: colour.brand }]}>Import from AMC</Text>
+            </Pressable>
+          </View>
+        }
       />
 
-      {open ? <ClientSheet client={open} onClose={() => setOpen(null)} /> : null}
+      {open ? (
+        <ClientSheet
+          client={open}
+          onClose={() => setOpen(null)}
+          onEdit={(c) => { setOpen(null); setForm({ mode: 'edit', client: c }); }}
+          onDeleted={() => { setOpen(null); state.reload(true); }}
+        />
+      ) : null}
+
+      {importing ? (
+        <ImportForm onClose={() => setImporting(false)} onDone={() => { setImporting(false); state.reload(true); }} />
+      ) : null}
+
+      {form ? (
+        <ClientForm
+          mode={form.mode}
+          client={form.client}
+          onClose={() => setForm(null)}
+          onDone={() => { setForm(null); state.reload(true); }}
+        />
+      ) : null}
     </>
   );
 }
@@ -118,7 +152,9 @@ const SECTIONS = [
   { key: 'payments', title: 'Payments', line: (r) => [r.projectOrReference || 'Payment', `${r.status || ''} · ${money(r.amount)}`] },
 ];
 
-function ClientSheet({ client, onClose }) {
+function ClientSheet({ client, onClose, onEdit, onDeleted }) {
+  const [err2, setErr2] = useState('');
+  const [busy, setBusy] = useState(false);
   const [records, setRecords] = useState(null);
   const [err, setErr] = useState('');
 
@@ -214,9 +250,156 @@ function ClientSheet({ client, onClose }) {
           {records && SECTIONS.every((s) => !records[s.key] || !records[s.key].length) ? (
             <Empty title="No work on file" note="Nothing has been raised against this client yet." />
           ) : null}
+
+          {err2 ? <View style={{ marginTop: 14 }}><Banner text={err2} tone="danger" /></View> : null}
+          <View style={{ marginTop: 20, gap: 10 }}>
+            <Button label="Edit this client" onPress={() => onEdit(c)} disabled={busy} />
+            <Button
+              label={busy ? 'Deleting…' : 'Delete this client'}
+              tone="plain"
+              disabled={busy}
+              onPress={() => confirmDelete({
+                what: 'this client',
+                detail: `“${titleOf(c)}” will be removed from the directory. Work already raised against them is not touched.`,
+                onYes: async () => {
+                  setErr2(''); setBusy(true);
+                  try { await api.del(`/api/clients/${c.id}`); onDeleted(); }
+                  catch (e) { setErr2((e && e.message) || 'Could not delete the client.'); }
+                  finally { setBusy(false); }
+                },
+              })}
+            />
+          </View>
         </ScrollView>
       </View>
     </Modal>
+  );
+}
+
+const DIVISION_CHOICES = [
+  { key: '', label: 'Not set — visible to everyone' },
+  { key: 'HVAC', label: 'HVAC' },
+  { key: 'Solar', label: 'Solar' },
+  { key: 'MEP', label: 'MEP' },
+];
+
+function ImportForm({ onClose, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [result, setResult] = useState(null);
+  return (
+    <FormSheet title="Import from the AMC list" onClose={onClose} height="54%">
+      <Text style={styles.importNote}>
+        Every AMC and warranty contract is checked, and any customer not already
+        in the directory is added. Clients you already have are left alone.
+      </Text>
+      {result ? (
+        <Banner text={`${result.added} added, ${result.alreadyKnown} already here, out of ${result.seen} contracts.`} />
+      ) : null}
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Importing…' : result ? 'Done' : 'Import them'} disabled={busy}
+        onPress={async () => {
+          if (result) return onDone();
+          setErr(''); setBusy(true);
+          try {
+            const r = await api.post('/api/clients/import/amc', {});
+            setResult({ added: (r && r.added) || 0, alreadyKnown: (r && r.alreadyKnown) || 0, seen: (r && r.seen) || 0 });
+          } catch (e) { setErr((e && e.message) || 'Could not import.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
+function ClientForm({ mode, client, onClose, onDone }) {
+  const c = client || {};
+  const [companyName, setCompanyName] = useState(c.companyName || '');
+  const [clientName, setClientName] = useState(c.clientName || '');
+  const [phone, setPhone] = useState(c.phone || '');
+  const [email, setEmail] = useState(c.email || '');
+  const [address, setAddress] = useState(c.address || '');
+  const [gst, setGst] = useState(c.gst || '');
+  /* The server holds divisions as a list, but in practice a client is
+     tagged to one or to none -- and none means everyone sees them. */
+  const [division, setDivision] = useState((c.divisions || [])[0] || '');
+  const [contacts, setContacts] = useState(c.contacts || []);
+  const [addresses, setAddresses] = useState(c.otherAddresses || []);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!companyName.trim() && !clientName.trim()) {
+      return setErr('A client needs a company name or a person\u2019s name.');
+    }
+    setErr(''); setBusy(true);
+    const body = {
+      companyName: companyName.trim(),
+      clientName: clientName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      address: address.trim(),
+      gst: gst.trim(),
+      divisions: division ? [division] : [],
+      contacts: contacts
+        .filter((x) => (x.name || '').trim())
+        .map((x) => ({ name: x.name.trim(), designation: (x.designation || '').trim(), phone: (x.phone || '').trim() })),
+      otherAddresses: addresses
+        .filter((x) => (x.address || '').trim())
+        .map((x) => ({ address: x.address.trim(), label: (x.label || '').trim() })),
+    };
+    try {
+      if (mode === 'new') await api.post('/api/clients', body);
+      else await api.patch(`/api/clients/${c.id}`, body);
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the client.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title={mode === 'new' ? 'New client' : 'Edit client'} onClose={onClose}>
+      <Field label="Company name" value={companyName} onChange={setCompanyName} placeholder="The firm" />
+      <Field label="Person's name" value={clientName} onChange={setClientName} placeholder="Who you deal with"
+        hint="One of the two is enough." />
+      <Field label="Phone" value={phone} onChange={setPhone} placeholder="10 digits" keyboard="phone-pad" />
+      <Field label="Email" value={email} onChange={setEmail} placeholder="name@firm.com" keyboard="email-address" />
+      <Field label="Address" value={address} onChange={setAddress} placeholder="Where they are" multiline />
+      <Field label="GST" value={gst} onChange={setGst} placeholder="GSTIN, or the registered address" />
+      <Select label="Division" value={division} onChange={setDivision} options={DIVISION_CHOICES}
+        placeholder="Not set" />
+
+      <Rows
+        label="People"
+        rows={contacts}
+        onChange={setContacts}
+        blank={{ name: '', designation: '', phone: '' }}
+        addLabel="Add a person"
+        render={(row, set) => (
+          <>
+            <Field label="Name" value={row.name} onChange={set('name')} placeholder="Their name" />
+            <Field label="Designation" value={row.designation} onChange={set('designation')} placeholder="Facility Head" />
+            <Field label="Phone" value={row.phone} onChange={set('phone')} placeholder="10 digits" keyboard="phone-pad" />
+          </>
+        )}
+      />
+
+      <Rows
+        label="Other addresses"
+        rows={addresses}
+        onChange={setAddresses}
+        blank={{ label: '', address: '' }}
+        addLabel="Add an address"
+        render={(row, set) => (
+          <>
+            <Field label="Label" value={row.label} onChange={set('label')} placeholder="Nana Peth" />
+            <Field label="Address" value={row.address} onChange={set('address')} placeholder="The place" multiline />
+          </>
+        )}
+      />
+
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving\u2026' : mode === 'new' ? 'Create the client' : 'Save the changes'}
+        onPress={save} disabled={busy} />
+    </FormSheet>
   );
 }
 
@@ -258,4 +441,14 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 9 },
   lineLabel: { ...type.small, color: colour.muted, flexShrink: 1 },
   lineValue: { ...type.small, color: colour.text, flexShrink: 1, textAlign: 'right', maxWidth: '62%' },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
+  fabRow: { position: 'absolute', left: 16, right: 16, bottom: 18, flexDirection: 'row', gap: 10 },
+  fabIn: { position: 'relative', left: 0, right: 0, bottom: 0, flex: 1 },
+  fabPlain: { backgroundColor: colour.surface, borderWidth: 1, borderColor: colour.line },
+  importNote: { ...type.small, color: colour.muted, lineHeight: 19 },
 });

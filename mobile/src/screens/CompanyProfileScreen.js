@@ -4,12 +4,13 @@
  * number on every document is worth fixing the moment it is spotted.
  */
 import { useState } from 'react';
-import { View, Text, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, RefreshControl, Modal, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords } from '../components/RecordList';
 import Loading from '../components/Loading';
 import { Banner, Button, Row } from '../components/ui';
-import { FormSheet, Field } from './EnquiriesScreen';
+import { FormSheet, Field } from '../components/forms';
+import TemplatesScreen from './TemplatesScreen';
 import { colour, radius, type } from '../theme';
 import { when } from '../lib/format';
 
@@ -31,6 +32,7 @@ const FIELDS = [
 
 export default function CompanyProfileScreen() {
   const [editing, setEditing] = useState(false);
+  const [templates, setTemplates] = useState(false);
 
   const state = useRecords('companyprofile', async () => {
     const r = await api.get('/api/companies/my-profile');
@@ -68,10 +70,26 @@ export default function CompanyProfileScreen() {
           {c.trialEnd ? <Row label="Trial ends" value={when(c.trialEnd, { year: 'numeric' })} /> : null}
         </View>
 
-        <View style={{ marginTop: 10 }}>
+        <View style={{ marginTop: 10, gap: 10 }}>
           <Button label="Edit the profile" onPress={() => setEditing(true)} />
+          {/* The templates decide what every document says, so they sit
+              with the company details rather than hidden in a form. */}
+          <Button label="Quotation, payment-term and AMC templates" tone="plain"
+            onPress={() => setTemplates(true)} />
         </View>
       </ScrollView>
+
+      {templates ? (
+        <Modal visible animationType="slide" onRequestClose={() => setTemplates(false)}>
+          <View style={styles.modalHead}>
+            <Text style={styles.modalTitle}>Templates</Text>
+            <Pressable onPress={() => setTemplates(false)} hitSlop={12}>
+              <Text style={styles.close}>Done</Text>
+            </Pressable>
+          </View>
+          <TemplatesScreen />
+        </Modal>
+      ) : null}
 
       {editing ? (
         <ProfileForm
@@ -125,4 +143,10 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase', letterSpacing: 0.6,
   },
   block: { backgroundColor: colour.surface, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 4 },
+  modalHead: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: colour.ink, paddingHorizontal: 16, paddingTop: 54, paddingBottom: 14,
+  },
+  modalTitle: { ...type.title, color: colour.onInk },
+  close: { ...type.body, color: colour.onInk, fontWeight: '600' },
 });

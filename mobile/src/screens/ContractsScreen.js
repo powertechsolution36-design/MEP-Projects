@@ -7,14 +7,14 @@
  * sort and the colour.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field } from './EnquiriesScreen';
-import { colour, type } from '../theme';
-import { money, rupees, when, due, toneFor, divisionTabs, textOf } from '../lib/format';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
+import { colour, radius, type } from '../theme';
+import { money, rupees, when, due, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
 const ORDER = { Expired: 0, 'Expiring Soon': 1, Active: 2 };
@@ -23,6 +23,8 @@ export default function ContractsScreen() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [fromProject, setFromProject] = useState(false);
 
   const state = useRecords('contracts', async () => {
     const r = await api.get('/api/contracts');
@@ -64,6 +66,16 @@ export default function ContractsScreen() {
         keyOf={(x) => String(x.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search customer, site or phone' }}
         filters={<Chips options={tabs} value={status} onChange={setStatus} />}
+        footer={
+          <View style={styles.fabRow}>
+            <Pressable style={[styles.fab, styles.fabIn]} onPress={() => setAdding(true)}>
+              <Text style={styles.fabText}>New AMC</Text>
+            </Pressable>
+            <Pressable style={[styles.fab, styles.fabIn, styles.fabPlain]} onPress={() => setFromProject(true)}>
+              <Text style={[styles.fabText, { color: colour.brand }]}>From a project</Text>
+            </Pressable>
+          </View>
+        }
         renderItem={({ item: x }) => {
           const visits = x.scheduledVisits || [];
           const left = visits.filter((v) => !v.completedDate).length;
@@ -88,6 +100,14 @@ export default function ContractsScreen() {
         }}
       />
 
+      {fromProject ? (
+        <FromProjectForm onClose={() => setFromProject(false)} onDone={() => { setFromProject(false); state.reload(true); }} />
+      ) : null}
+
+      {adding ? (
+        <ContractForm mode="new" onClose={() => setAdding(false)} onDone={() => { setAdding(false); state.reload(true); }} />
+      ) : null}
+
       <ContractSheet
         contract={open}
         onClose={() => setOpen(null)}
@@ -99,6 +119,8 @@ export default function ContractsScreen() {
 
 function ContractSheet({ contract, onClose, onChanged }) {
   const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
   if (!contract) return null;
   const x = contract;
   const visits = x.scheduledVisits || [];
@@ -155,10 +177,27 @@ function ContractSheet({ contract, onClose, onChanged }) {
         ]}
         actions={
           <>
-            <Button label="Record the payment" onPress={() => setForm('pay')} />
+            {err ? <Banner text={err} tone="danger" /> : null}
+            <Button label="Record the payment" onPress={() => setForm('pay')} disabled={!!busy} />
             {visits.some((v) => !v.completedDate)
-              ? <Button label="Mark a PM visit done" tone="plain" onPress={() => setForm('visit')} />
+              ? <Button label="Mark a PM visit done" tone="plain" onPress={() => setForm('visit')} disabled={!!busy} />
               : null}
+            <Button label="Edit this contract" tone="plain" onPress={() => setForm('edit')} disabled={!!busy} />
+            <Button label="Renew it" tone="plain" onPress={() => setForm('renew')} disabled={!!busy} />
+            <Button
+              label={busy === 'del' ? 'Deleting…' : 'Delete this contract'}
+              tone="plain" disabled={!!busy}
+              onPress={() => confirmDelete({
+                what: 'this AMC contract',
+                detail: `${x.customer || 'It'} — ${x.site || ''} will be removed, with its visits and payment.`,
+                onYes: async () => {
+                  setErr(''); setBusy('del');
+                  try { await api.del(`/api/contracts/${x.id}`); onChanged(); }
+                  catch (e) { setErr((e && e.message) || 'Could not delete it.'); }
+                  finally { setBusy(''); }
+                },
+              })}
+            />
           </>
         }
       />
@@ -168,6 +207,12 @@ function ContractSheet({ contract, onClose, onChanged }) {
       ) : null}
       {form === 'visit' ? (
         <VisitForm contract={x} onClose={() => setForm(null)} onDone={() => { setForm(null); onChanged(); }} />
+      ) : null}
+      {form === 'edit' ? (
+        <ContractForm mode="edit" contract={x} onClose={() => setForm(null)} onDone={() => { setForm(null); onChanged(); }} />
+      ) : null}
+      {form === 'renew' ? (
+        <RenewForm contract={x} onClose={() => setForm(null)} onDone={() => { setForm(null); onChanged(); }} />
       ) : null}
     </>
   );
@@ -241,6 +286,153 @@ function VisitForm({ contract, onClose, onDone }) {
   );
 }
 
+const AMC_TYPES = ['Comprehensive', 'Non-comprehensive'];
+const CATEGORIES = ['AMC', 'Warranty'];
+
+function FromProjectForm({ onClose, onDone }) {
+  const projects = useRecords('amc-projects', async () => {
+    const r = await api.get('/api/projects');
+    return (r && (r.projects || r.rows)) || [];
+  });
+  const [id, setId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const list = (projects.data || []).filter((p) => p.stage === 'Completed' || p.status === 'Completed' || true);
+
+  return (
+    <FormSheet title="Create an AMC from a project" onClose={onClose} height="62%">
+      <Text style={styles.hint}>
+        The customer, site, equipment and division come straight off the project,
+        so the contract starts with what was actually installed.
+      </Text>
+      <Select label="Project" value={id} onChange={setId}
+        placeholder={projects.loading ? 'Loading projects…' : 'Choose'}
+        options={list.map((p) => ({ key: String(p.id), label: p.name, note: textOf(p.customer || p.customerName, p.division, p.stage) }))} />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Creating…' : 'Create the contract'} disabled={busy || !id}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try { await api.post(`/api/contracts/from-project/${id}`, {}); onDone(); }
+          catch (e) { setErr((e && e.message) || 'Could not create it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
+function ContractForm({ mode, contract, onClose, onDone }) {
+  const c = contract || {};
+  const [customer, setCustomer] = useState(c.customer || '');
+  const [site, setSite] = useState(c.site || '');
+  const [address, setAddress] = useState(c.address || '');
+  const [phone, setPhone] = useState(c.phone || '');
+  const [email, setEmail] = useState(c.email || '');
+  const [division, setDivision] = useState(c.division || 'HVAC');
+  const [category, setCategory] = useState(c.category || 'AMC');
+  const [amcType, setAmcType] = useState(c.amcType || AMC_TYPES[0]);
+  const [capacity, setCapacity] = useState(c.capacity || '');
+  const [make, setMake] = useState(c.make || '');
+  const [equipmentModel, setModel] = useState(c.equipmentModel || '');
+  const [equipmentType, setEquipType] = useState(c.equipmentType || '');
+  const [start, setStart] = useState(c.startDate ? String(c.startDate).slice(0, 10) : '');
+  const [end, setEnd] = useState(c.endDate ? String(c.endDate).slice(0, 10) : '');
+  const [amount, setAmount] = useState(c.amount !== undefined ? String(c.amount) : '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!site.trim()) return setErr('A contract needs a site name.');
+    if (!customer.trim()) return setErr('A contract needs a customer.');
+    setErr(''); setBusy(true);
+    const body = {
+      customer: customer.trim(), site: site.trim(), address: address.trim(),
+      phone: phone.trim(), email: email.trim(), division, category, amcType,
+      capacity: capacity.trim(), make: make.trim(),
+      equipmentModel: equipmentModel.trim(), equipmentType: equipmentType.trim(),
+      amount: Number(amount) || 0,
+    };
+    try {
+      if (mode === 'new') {
+        await api.post('/api/contracts', { ...body, start: start.trim() || undefined, end: end.trim() || undefined });
+      } else {
+        await api.patch(`/api/contracts/${c.id}`, {
+          ...body, startDate: start.trim() || undefined, endDate: end.trim() || undefined,
+        });
+      }
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the contract.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title={mode === 'new' ? 'New AMC contract' : 'Edit the contract'} onClose={onClose}>
+      <Field label="Customer" value={customer} onChange={setCustomer} placeholder="The firm" />
+      <Field label="Site" value={site} onChange={setSite} placeholder="Which premises" />
+      <Field label="Address" value={address} onChange={setAddress} multiline />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
+      <Field label="Email" value={email} onChange={setEmail} keyboard="email-address" />
+      <Select label="Division" value={division} onChange={setDivision} options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      <Select label="Category" value={category} onChange={setCategory} options={CATEGORIES.map((d) => ({ key: d, label: d }))} />
+      <Select label="Type" value={amcType} onChange={setAmcType} options={AMC_TYPES.map((d) => ({ key: d, label: d }))} />
+      <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="180 TR" />
+      <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
+      <Field label="Model" value={equipmentModel} onChange={setModel} />
+      <Field label="Equipment type" value={equipmentType} onChange={setEquipType} placeholder="VRF, chiller, split" />
+      <Field label="Starts" value={start} onChange={setStart} placeholder="YYYY-MM-DD" />
+      <Field label="Ends" value={end} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <Field label="Value" value={amount} onChange={setAmount} keyboard="numeric" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : mode === 'new' ? 'Create the contract' : 'Save the changes'}
+        onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function RenewForm({ contract, onClose, onDone }) {
+  /* A renewal starts the day after the old one ends unless somebody
+     says otherwise -- that is how they are written on paper. */
+  const nextStart = (() => {
+    const e = contract.endDate ? new Date(contract.endDate) : null;
+    if (!e || Number.isNaN(e.getTime())) return '';
+    e.setDate(e.getDate() + 1);
+    return e.toISOString().slice(0, 10);
+  })();
+  const nextEnd = (() => {
+    if (!nextStart) return '';
+    const d = new Date(nextStart);
+    d.setFullYear(d.getFullYear() + 1);
+    d.setDate(d.getDate() - 1);
+    return d.toISOString().slice(0, 10);
+  })();
+
+  const [startDate, setStart] = useState(nextStart);
+  const [endDate, setEnd] = useState(nextEnd);
+  const [amount, setAmount] = useState(contract.amount !== undefined ? String(contract.amount) : '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  return (
+    <FormSheet title="Renew the contract" onClose={onClose} height="66%">
+      <Banner text={`The current one ends ${when(contract.endDate, { year: 'numeric' })}.`} />
+      <Field label="New start" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
+      <Field label="New end" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <Field label="Value" value={amount} onChange={setAmount} keyboard="numeric" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Renewing…' : 'Renew it'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try {
+            await api.post(`/api/contracts/${contract.id}/renew`, {
+              startDate: startDate.trim(), endDate: endDate.trim(), amount: Number(amount) || 0,
+            });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not renew it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
 const styles = StyleSheet.create({
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
@@ -248,4 +440,14 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   end: { ...type.small, color: colour.text, fontWeight: '700' },
   unit: { ...type.tiny, color: colour.muted },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
+  fabRow: { position: 'absolute', left: 16, right: 16, bottom: 18, flexDirection: 'row', gap: 10 },
+  fabIn: { position: 'relative', left: 0, right: 0, bottom: 0, flex: 1 },
+  fabPlain: { backgroundColor: colour.surface, borderWidth: 1, borderColor: colour.line },
+  hint: { ...type.small, color: colour.muted, lineHeight: 19 },
 });

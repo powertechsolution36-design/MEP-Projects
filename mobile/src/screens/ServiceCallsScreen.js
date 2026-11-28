@@ -7,14 +7,15 @@
  * customer's remark.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Linking, StyleSheet } from 'react-native';
+import { useEffect } from 'react';
+import { View, Text, Pressable, Linking, StyleSheet } from 'react-native';
 import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
-import { Select } from '../components/Picker';
-import { FormSheet, Field } from './EnquiriesScreen';
-import { colour, type } from '../theme';
-import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
+import { Select, PickerModal, Field as PickField } from '../components/Picker';
+import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { colour, radius, type } from '../theme';
+import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 const STATUSES = ['Registered', 'Assigned', 'Scheduled', 'Completed'];
 
@@ -24,6 +25,7 @@ export default function ServiceCallsScreen({ route }) {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(mine ? '' : '');
   const [open, setOpen] = useState(null);
+  const [raising, setRaising] = useState('');   // 'complaint' | 'pm'
 
   const state = useRecords(mine ? 'svc-mine' : 'svc-all', async () => {
     const r = await api.get(mine ? '/api/service-calls/mine' : '/api/service-calls');
@@ -89,7 +91,26 @@ export default function ServiceCallsScreen({ route }) {
             <Text style={styles.chev}>›</Text>
           </Card>
         )}
+        footer={
+          mine ? null : (
+            <View style={styles.fabRow}>
+              <Pressable style={[styles.fab, { flex: 1 }]} onPress={() => setRaising('complaint')}>
+                <Text style={styles.fabText}>New complaint</Text>
+              </Pressable>
+              <Pressable style={[styles.fab, styles.fabPlain, { flex: 1 }]} onPress={() => setRaising('pm')}>
+                <Text style={[styles.fabText, { color: colour.brand }]}>PM visit</Text>
+              </Pressable>
+            </View>
+          )
+        }
       />
+
+      {raising === 'complaint' ? (
+        <ComplaintForm onClose={() => setRaising('')} onDone={() => { setRaising(''); state.reload(true); }} />
+      ) : null}
+      {raising === 'pm' ? (
+        <PmForm onClose={() => setRaising('')} onDone={() => { setRaising(''); state.reload(true); }} />
+      ) : null}
 
       <CallSheet
         call={open}
@@ -101,7 +122,7 @@ export default function ServiceCallsScreen({ route }) {
 }
 
 function CallSheet({ call, onClose, onChanged }) {
-  const [form, setForm] = useState(false);
+  const [form, setForm] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (!call) return null;
@@ -167,42 +188,89 @@ function CallSheet({ call, onClose, onChanged }) {
         actions={
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
-            {x.status !== 'Completed'
-              ? <Button label="Complete this call" onPress={() => setForm(true)} />
-              : <Button label={busy ? 'Opening…' : 'Open the service report'} onPress={openReport} disabled={busy} />}
+            {x.status !== 'Completed' ? (
+              <>
+                <Button label="Complete this call" onPress={() => setForm('complete')} />
+                <Button label="Assign the engineer" tone="plain" onPress={() => setForm('assign')} />
+              </>
+            ) : (
+              <>
+                <Button label={busy ? 'Opening…' : 'Open the service report'} onPress={openReport} disabled={busy} />
+                <Button label="Correct the report" tone="plain" onPress={() => setForm('report')} />
+                {x.reportSendStatus !== 'Sent' ? (
+                  <Button
+                    label={busy ? 'Saving…' : 'Mark the report sent'}
+                    tone="plain"
+                    disabled={busy}
+                    onPress={async () => {
+                      setErr(''); setBusy(true);
+                      try { await api.post(`/api/service-calls/${x.id}/report-sent`, {}); onChanged(); }
+                      catch (e) { setErr((e && e.message) || 'Could not mark it sent.'); }
+                      finally { setBusy(false); }
+                    }}
+                  />
+                ) : null}
+              </>
+            )}
+            <Button label="Correct the customer details" tone="plain" onPress={() => setForm('client')} />
             {x.phone ? (
               <Button label={`Call ${x.phone}`} tone="plain" onPress={() => Linking.openURL(`tel:${x.phone}`)} />
             ) : null}
+            <Button
+              label={busy ? 'Deleting…' : 'Delete this call'}
+              tone="plain"
+              disabled={busy}
+              onPress={() => confirmDelete({
+                what: 'this service call',
+                detail: `${x.customer || 'The call'} will be removed, with its report.`,
+                onYes: async () => {
+                  setErr(''); setBusy(true);
+                  try { await api.del(`/api/service-calls/${x.id}`); onChanged(); }
+                  catch (e) { setErr((e && e.message) || 'Could not delete the call.'); }
+                  finally { setBusy(false); }
+                },
+              })}
+            />
           </>
         }
       />
 
-      {form ? (
-        <CompleteForm call={x} onClose={() => setForm(false)} onDone={() => { setForm(false); onChanged(); }} />
+      {form === 'complete' ? (
+        <CompleteForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'assign' ? (
+        <AssignForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'client' ? (
+        <ClientDetailsForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'report' ? (
+        <CompleteForm call={x} editing onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
       ) : null}
     </>
   );
 }
 
-function CompleteForm({ call, onClose, onDone }) {
-  const [service, setService] = useState('');
-  const [material, setMaterial] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [gas, setGas] = useState('no');
-  const [gasType, setGasType] = useState('');
-  const [gasQty, setGasQty] = useState('');
-  const [amount, setAmount] = useState('');
-  const [engineerRemark, setEngineerRemark] = useState('');
-  const [customerRemark, setCustomerRemark] = useState('');
+function CompleteForm({ call, editing, onClose, onDone }) {
+  const r0 = (call && call.report) || {};
+  const [service, setService] = useState(r0.serviceDescription || '');
+  const [material, setMaterial] = useState(r0.materialUsed || '');
+  const [make, setMake] = useState(r0.make || '');
+  const [model, setModel] = useState(r0.model || '');
+  const [gas, setGas] = useState(r0.gasFilled ? 'yes' : 'no');
+  const [gasType, setGasType] = useState(r0.gasType || '');
+  const [gasQty, setGasQty] = useState(r0.gasQtyKg ? String(r0.gasQtyKg) : '');
+  const [amount, setAmount] = useState(r0.amount ? String(r0.amount) : '');
+  const [engineerRemark, setEngineerRemark] = useState(r0.engineerRemark || '');
+  const [customerRemark, setCustomerRemark] = useState(r0.customerRemark || '');
+  const [parts, setParts] = useState(r0.partsWork || []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   const save = async () => {
     if (!service.trim()) return setErr('Say what was done.');
     setErr(''); setBusy(true);
-    try {
-      await api.post(`/api/service-calls/${call.id}/complete`, {
+    const body = {
         serviceDescription: service.trim(),
         materialUsed: material.trim() || undefined,
         make: make.trim() || undefined,
@@ -213,14 +281,20 @@ function CompleteForm({ call, onClose, onDone }) {
         amount: amount ? Number(amount) : undefined,
         engineerRemark: engineerRemark.trim() || undefined,
         customerRemark: customerRemark.trim() || undefined,
-      });
+      partsWork: parts
+        .filter((x) => (x.part || '').trim())
+        .map((x) => ({ part: x.part.trim(), action: x.action || 'Repaired', remark: (x.remark || '').trim() })),
+    };
+    try {
+      if (editing) await api.put(`/api/service-calls/${call.id}/report`, body);
+      else await api.post(`/api/service-calls/${call.id}/complete`, body);
       onDone();
-    } catch (e) { setErr((e && e.message) || 'Could not complete the call.'); }
+    } catch (e) { setErr((e && e.message) || 'Could not save the report.'); }
     finally { setBusy(false); }
   };
 
   return (
-    <FormSheet title="Complete the call" onClose={onClose}>
+    <FormSheet title={editing ? 'Correct the report' : 'Complete the call'} onClose={onClose}>
       <Field label="What was done" value={service} onChange={setService} placeholder="Cleaned the filters, replaced the capacitor" multiline />
       <Field label="Material used" value={material} onChange={setMaterial} placeholder="Optional" />
       <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
@@ -236,9 +310,249 @@ function CompleteForm({ call, onClose, onDone }) {
       <Field label="Chargeable amount" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
       <Field label="Engineer's remark" value={engineerRemark} onChange={setEngineerRemark} placeholder="Optional" multiline />
       <Field label="Customer's remark" value={customerRemark} onChange={setCustomerRemark} placeholder="Optional" multiline />
+      <Rows
+        label="Parts repaired or replaced"
+        rows={parts}
+        onChange={setParts}
+        blank={{ part: '', action: 'Repaired', remark: '' }}
+        addLabel="Add a part"
+        render={(row, set) => (
+          <>
+            <Field label="Part" value={row.part} onChange={set('part')} placeholder="Indoor PCB" />
+            <Select label="What was done" value={row.action || 'Repaired'} onChange={set('action')}
+              options={[{ key: 'Repaired', label: 'Repaired' }, { key: 'Replaced', label: 'Replaced' }]} />
+            <Field label="Remark" value={row.remark} onChange={set('remark')} placeholder="Optional" />
+          </>
+        )}
+      />
       {err ? <Banner text={err} tone="danger" /> : null}
-      <Button label={busy ? 'Saving…' : 'Complete the call'} onPress={save} disabled={busy} />
+      <Button label={busy ? 'Saving…' : editing ? 'Save the report' : 'Complete the call'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+/* ---- registering work ---- */
+
+function useLookup(key, path, pick) {
+  return useRecords(key, async () => {
+    const r = await api.get(path);
+    return pick(r) || [];
+  });
+}
+
+function ComplaintForm({ onClose, onDone }) {
+  /* The AMC list is what tells the server whether this is covered or
+     chargeable, so picking the client is the first question, not an
+     afterthought. */
+  const contracts = useLookup('svc-contracts', '/api/contracts', (r) => r && (r.contracts || r.rows));
+  const [contractId, setContractId] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [site, setSite] = useState('');
+  const [phone, setPhone] = useState('');
+  const [contactName, setContactName] = useState('');
+  const [contactDesignation, setContactDesignation] = useState('');
+  const [division, setDivision] = useState('');
+  const [complaint, setComplaint] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const list = contracts.data || [];
+  const chosen = list.find((c) => String(c.id) === String(contractId));
+
+  /* Picking the AMC fills in what it already knows; anything typed
+     after that wins, which is why these only pre-fill when empty. */
+  useEffect(() => {
+    if (!chosen) return;
+    setCustomer((v) => v || chosen.customer || '');
+    setSite((v) => v || chosen.site || '');
+    setPhone((v) => v || chosen.phone || '');
+    setDivision((v) => v || chosen.division || '');
+  }, [chosen]);
+
+  const save = async () => {
+    if (!customer.trim()) return setErr('Say who the customer is.');
+    if (!complaint.trim()) return setErr('Say what the complaint is.');
+    setErr(''); setBusy(true);
+    try {
+      await api.post('/api/service-calls/complaints', {
+        contractId: contractId || undefined,
+        customer: customer.trim(),
+        site: site.trim() || undefined,
+        phone: phone.trim() || undefined,
+        clientId: chosen && chosen.clientId ? chosen.clientId : undefined,
+        contactName: contactName.trim() || undefined,
+        contactDesignation: contactDesignation.trim() || undefined,
+        division: division || undefined,
+        complaint: complaint.trim(),
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not register the complaint.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Register a complaint" onClose={onClose}>
+      <Select
+        label="AMC or warranty client"
+        value={contractId}
+        onChange={setContractId}
+        placeholder={contracts.loading ? 'Loading contracts…' : 'None — this is chargeable'}
+        options={[
+          { key: '', label: 'None — chargeable' },
+          ...list.map((c) => ({
+            key: String(c.id),
+            label: c.customer || 'Contract',
+            note: textOf(c.site, c.amcType, c.status),
+          })),
+        ]}
+      />
+      {chosen ? <Banner text={`Covered as ${chosen.amcType || 'AMC'} — ${chosen.status}.`} /> : null}
+
+      <Field label="Customer" value={customer} onChange={setCustomer} placeholder="Who is complaining" />
+      <Field label="Site" value={site} onChange={setSite} placeholder="Where the machine is" />
+      <Field label="Phone" value={phone} onChange={setPhone} placeholder="10 digits" keyboard="phone-pad" />
+      <Field label="Contact person" value={contactName} onChange={setContactName} placeholder="Who to ask for" />
+      <Field label="Their designation" value={contactDesignation} onChange={setContactDesignation} placeholder="Facility Head" />
+      <Select
+        label="Division"
+        value={division}
+        onChange={setDivision}
+        placeholder="Not set"
+        options={[{ key: '', label: 'Not set' }, ...DIVISIONS.map((d) => ({ key: d, label: d }))]}
+      />
+      <Field label="The complaint" value={complaint} onChange={setComplaint}
+        placeholder="What is wrong, in the customer's words" multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Registering…' : 'Register the complaint'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function PmForm({ onClose, onDone }) {
+  const contracts = useLookup('svc-contracts', '/api/contracts', (r) => r && (r.contracts || r.rows));
+  const [contractId, setContractId] = useState('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const list = contracts.data || [];
+  const chosen = list.find((c) => String(c.id) === String(contractId));
+
+  const save = async () => {
+    if (!contractId) return setErr('Choose the contract the visit is under.');
+    setErr(''); setBusy(true);
+    try {
+      await api.post(`/api/service-calls/pm/${contractId}`, {
+        date: date.trim() || undefined,
+        time: time.trim() || undefined,
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not raise the PM visit.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Raise a PM visit" onClose={onClose} height="76%">
+      <Select
+        label="Under which contract"
+        value={contractId}
+        onChange={setContractId}
+        placeholder={contracts.loading ? 'Loading contracts…' : 'Choose'}
+        options={list.map((c) => ({
+          key: String(c.id),
+          label: c.customer || 'Contract',
+          note: textOf(c.site, c.amcType, c.status),
+        }))}
+      />
+      {chosen ? (
+        <Banner text={`${chosen.site || 'Site'} — ${chosen.division || 'no division'}. The customer and phone come from the contract.`} />
+      ) : null}
+      <Field label="Visit date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Raising…' : 'Raise the PM visit'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function AssignForm({ call, onClose, onDone }) {
+  const engineers = useLookup('svc-engineers', '/api/service-calls/engineer-candidates',
+    (r) => r && (r.candidates || r.engineers));
+  const [engineerId, setEngineerId] = useState(call.engineerId ? String(call.engineerId) : '');
+  const [date, setDate] = useState(call.appointmentDate ? String(call.appointmentDate).slice(0, 10) : '');
+  const [time, setTime] = useState(call.appointmentTime || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const list = engineers.data || [];
+
+  const save = async () => {
+    if (!engineerId) return setErr('Choose the engineer.');
+    setErr(''); setBusy(true);
+    try {
+      await api.put(`/api/service-calls/${call.id}/assign`, {
+        engineerId,
+        date: date.trim() || undefined,
+        time: time.trim() || undefined,
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not assign the call.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Assign the engineer" onClose={onClose} height="72%">
+      <Select
+        label="Engineer"
+        value={engineerId}
+        onChange={setEngineerId}
+        placeholder={engineers.loading ? 'Loading engineers…' : 'Choose'}
+        options={list.map((e) => ({ key: String(e.id), label: e.name, note: e.role }))}
+      />
+      <Field label="Appointment date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Assigning…' : 'Assign the call'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function ClientDetailsForm({ call, onClose, onDone }) {
+  const [customer, setCustomer] = useState(call.customer || '');
+  const [site, setSite] = useState(call.site || '');
+  const [phone, setPhone] = useState(call.phone || '');
+  const [contactName, setContactName] = useState(call.contactName || '');
+  const [contactDesignation, setContactDesignation] = useState(call.contactDesignation || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!customer.trim()) return setErr('The customer name cannot be empty.');
+    setErr(''); setBusy(true);
+    try {
+      await api.put(`/api/service-calls/${call.id}/client`, {
+        customer: customer.trim(),
+        site: site.trim(),
+        phone: phone.trim(),
+        contactName: contactName.trim(),
+        contactDesignation: contactDesignation.trim(),
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the details.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Correct the customer details" onClose={onClose} height="80%">
+      <Field label="Customer" value={customer} onChange={setCustomer} />
+      <Field label="Site" value={site} onChange={setSite} />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
+      <Field label="Contact person" value={contactName} onChange={setContactName} />
+      <Field label="Their designation" value={contactDesignation} onChange={setContactDesignation} />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save the details'} onPress={save} disabled={busy} />
     </FormSheet>
   );
 }
@@ -249,4 +563,11 @@ const styles = StyleSheet.create({
   note: { ...type.tiny, color: colour.muted },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   chev: { ...type.title, color: colour.muted },
+  fabRow: { position: 'absolute', left: 16, right: 16, bottom: 18, flexDirection: 'row', gap: 10 },
+  fab: {
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabPlain: { backgroundColor: colour.surface, borderWidth: 1, borderColor: colour.line },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

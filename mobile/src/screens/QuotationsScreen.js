@@ -6,17 +6,20 @@
  * looking one up in front of a client and sending the PDF.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Linking, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Linking, StyleSheet } from 'react-native';
 import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
-import { colour, type } from '../theme';
-import { money, rupees, when, toneFor, divisionTabs, textOf } from '../lib/format';
+import { Select } from '../components/Picker';
+import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { colour, radius, type } from '../theme';
+import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 export default function QuotationsScreen() {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
+  const [form, setForm] = useState(null);   // { mode:'new'|'edit', quotation }
 
   const state = useRecords('quotations', async () => {
     const r = await api.get('/api/quotations');
@@ -61,15 +64,34 @@ export default function QuotationsScreen() {
             <Text style={styles.total}>{money(x.grandTotal)}</Text>
           </Card>
         )}
+        footer={
+          <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', quotation: null })}>
+            <Text style={styles.fabText}>New quotation</Text>
+          </Pressable>
+        }
       />
 
-      <QuotationSheet quotation={open} onClose={() => setOpen(null)} />
+      <QuotationSheet
+        quotation={open}
+        onClose={() => setOpen(null)}
+        onEdit={(x) => { setOpen(null); setForm({ mode: 'edit', quotation: x }); }}
+        onChanged={() => { setOpen(null); state.reload(true); }}
+      />
+
+      {form ? (
+        <QuotationForm
+          mode={form.mode}
+          quotation={form.quotation}
+          onClose={() => setForm(null)}
+          onDone={() => { setForm(null); state.reload(true); }}
+        />
+      ) : null}
     </>
   );
 }
 
-function QuotationSheet({ quotation, onClose }) {
-  const [busy, setBusy] = useState(false);
+function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   if (!quotation) return null;
   const x = quotation;
@@ -77,14 +99,21 @@ function QuotationSheet({ quotation, onClose }) {
   const items = [...(x.equipmentItems || []), ...(x.accessoriesItems || [])];
 
   const openPdf = async () => {
-    setErr(''); setBusy(true);
+    setErr(''); setBusy('pdf');
     try {
       const r = await api.get(`/api/quotations/${x.id}/pdf-link`);
       const link = r && (r.url || r.link);
       if (!link) throw new Error('The server did not return a link.');
       await Linking.openURL(link.startsWith('http') ? link : baseUrl + link);
     } catch (e) { setErr((e && e.message) || 'Could not open the PDF.'); }
-    finally { setBusy(false); }
+    finally { setBusy(''); }
+  };
+
+  const run = async (tag, fn, fail) => {
+    setErr(''); setBusy(tag);
+    try { await fn(); onChanged(); }
+    catch (e) { setErr((e && e.message) || fail); }
+    finally { setBusy(''); }
   };
 
   return (
@@ -131,10 +160,215 @@ function QuotationSheet({ quotation, onClose }) {
       actions={
         <>
           {err ? <Banner text={err} tone="danger" /> : null}
-          <Button label={busy ? 'Opening…' : 'Open the PDF'} onPress={openPdf} disabled={busy} />
+          <Button label={busy === 'pdf' ? 'Opening…' : 'Open the PDF'} onPress={openPdf} disabled={!!busy} />
+          <Button label="Edit this quotation" tone="plain" onPress={() => onEdit(x)} disabled={!!busy} />
+          <Button
+            label={busy === 'dup' ? 'Duplicating…' : 'Duplicate it'}
+            tone="plain"
+            disabled={!!busy}
+            onPress={() => run('dup', () => api.post(`/api/quotations/${x.id}/duplicate`, {}), 'Could not duplicate it.')}
+          />
+          <Button
+            label={busy === 'conv' ? 'Converting…' : 'Convert to a sales order'}
+            tone="plain"
+            disabled={!!busy}
+            onPress={() => run('conv', () => api.post(`/api/quotations/${x.id}/convert`, {}), 'Could not convert it.')}
+          />
+          <Button
+            label={busy === 'del' ? 'Deleting…' : 'Delete this quotation'}
+            tone="plain"
+            disabled={!!busy}
+            onPress={() => confirmDelete({
+              what: 'this quotation',
+              detail: `${x.quotationNumber || 'It'} will be removed.`,
+              onYes: () => run('del', () => api.del(`/api/quotations/${x.id}`), 'Could not delete it.'),
+            })}
+          />
         </>
       }
     />
+  );
+}
+
+/*
+ * The quotation builder.
+ *
+ * Only the division and the customer are required -- the server works
+ * out the line totals, the GST and the grand total from the rates, so
+ * the phone never calculates money and can never disagree with the
+ * document that gets printed. The running total shown here is a
+ * preview of the same sum, labelled as such.
+ */
+const BLANK_ITEM = { description: '', unit: 'Nos', qty: '1', supplyRate: '', installationRate: '' };
+const BLANK_TERM = { label: '', percentage: '', wording: '' };
+
+function lineTotal(i) {
+  const q = Number(i.qty) || 0;
+  return q * ((Number(i.supplyRate) || 0) + (Number(i.installationRate) || 0));
+}
+
+function QuotationForm({ mode, quotation, onClose, onDone }) {
+  const q0 = quotation || {};
+  const [division, setDivision] = useState(q0.division || 'HVAC');
+  const [customerName, setCustomerName] = useState(q0.customerName || '');
+  const [customerPhone, setCustomerPhone] = useState(q0.customerPhone || '');
+  const [customerEmail, setCustomerEmail] = useState(q0.customerEmail || '');
+  const [customerAddress, setCustomerAddress] = useState(q0.customerAddress || '');
+  const [customerGst, setCustomerGst] = useState(q0.customerGst || '');
+  const [contactName, setContactName] = useState(q0.contactName || '');
+  const [contactDesignation, setContactDesignation] = useState(q0.contactDesignation || '');
+  const [subject, setSubject] = useState(q0.subject || '');
+  const [system, setSystem] = useState(q0.system || '');
+  const [capacity, setCapacity] = useState(q0.capacity || '');
+  const [siteDescription, setSiteDescription] = useState(q0.siteDescription || '');
+  const [gstPercent, setGstPercent] = useState(String(q0.gstPercent ?? 18));
+  const [offerValidity, setOfferValidity] = useState(q0.offerValidity || '30 days');
+  const [delivery, setDelivery] = useState(q0.delivery || '');
+  const [notes, setNotes] = useState(q0.notes || '');
+  const [equipment, setEquipment] = useState(
+    (q0.equipmentItems || []).map((i) => ({
+      description: i.description || '', unit: i.unit || 'Nos',
+      qty: String(i.qty ?? ''), supplyRate: String(i.supplyRate ?? ''),
+      installationRate: String(i.installationRate ?? ''),
+    }))
+  );
+  const [accessories, setAccessories] = useState(
+    (q0.accessoriesItems || []).map((i) => ({
+      description: i.description || '', unit: i.unit || 'Nos',
+      qty: String(i.qty ?? ''), supplyRate: String(i.supplyRate ?? ''),
+      installationRate: String(i.installationRate ?? ''),
+    }))
+  );
+  const [terms, setTerms] = useState(
+    (q0.paymentTerms || []).map((t) => ({
+      label: t.label || '', percentage: String(t.percentage ?? ''), wording: t.wording || '',
+    }))
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const sub = [...equipment, ...accessories].reduce((a, i) => a + lineTotal(i), 0);
+  const gst = sub * ((Number(gstPercent) || 0) / 100);
+
+  const clean = (list) => list
+    .filter((i) => (i.description || '').trim())
+    .map((i) => ({
+      description: i.description.trim(),
+      unit: (i.unit || '').trim() || 'Nos',
+      qty: Number(i.qty) || 0,
+      supplyRate: Number(i.supplyRate) || 0,
+      installationRate: Number(i.installationRate) || 0,
+    }));
+
+  const save = async () => {
+    if (!customerName.trim()) return setErr('The customer name is required.');
+    if (!division) return setErr('Choose the division.');
+    setErr(''); setBusy(true);
+    const body = {
+      division,
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      customerEmail: customerEmail.trim(),
+      customerAddress: customerAddress.trim(),
+      customerGst: customerGst.trim(),
+      contactName: contactName.trim(),
+      contactDesignation: contactDesignation.trim(),
+      subject: subject.trim(),
+      system: system.trim(),
+      capacity: capacity.trim(),
+      siteDescription: siteDescription.trim(),
+      gstPercent: Number(gstPercent) || 0,
+      offerValidity: offerValidity.trim(),
+      delivery: delivery.trim(),
+      notes: notes.trim(),
+      equipmentItems: clean(equipment),
+      accessoriesItems: clean(accessories),
+      paymentTerms: terms
+        .filter((t) => (t.label || '').trim() || (t.percentage || '').trim())
+        .map((t) => ({
+          label: (t.label || '').trim(),
+          percentage: (t.percentage || '').trim(),
+          wording: (t.wording || '').trim(),
+        })),
+    };
+    try {
+      if (mode === 'new') await api.post('/api/quotations', body);
+      else await api.patch(`/api/quotations/${q0.id}`, body);
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the quotation.'); }
+    finally { setBusy(false); }
+  };
+
+  const itemFields = (row, set) => (
+    <>
+      <Field label="Description" value={row.description} onChange={set('description')}
+        placeholder="Samsung VRF outdoor unit 18 HP" multiline />
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Field label="Qty" value={row.qty} onChange={set('qty')} keyboard="numeric" /></View>
+        <View style={{ flex: 1 }}><Field label="Unit" value={row.unit} onChange={set('unit')} placeholder="Nos" /></View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}><Field label="Supply rate" value={row.supplyRate} onChange={set('supplyRate')} keyboard="numeric" /></View>
+        <View style={{ flex: 1 }}><Field label="Install rate" value={row.installationRate} onChange={set('installationRate')} keyboard="numeric" /></View>
+      </View>
+      <Text style={styles.lineTotal}>{rupees(lineTotal(row))}</Text>
+    </>
+  );
+
+  return (
+    <FormSheet
+      title={mode === 'new' ? 'New quotation' : `Edit ${q0.quotationNumber || 'quotation'}`}
+      onClose={onClose}
+      footer={
+        <View style={styles.totalBar}>
+          <View>
+            <Text style={styles.totalLabel}>Running total (the server does the final sum)</Text>
+            <Text style={styles.totalValue}>{rupees(sub + gst)}</Text>
+          </View>
+          <Text style={styles.totalSub}>{rupees(sub)} + {rupees(gst)} GST</Text>
+        </View>
+      }
+    >
+      <Select label="Division" value={division} onChange={setDivision}
+        options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      <Field label="Customer" value={customerName} onChange={setCustomerName} placeholder="The firm" />
+      <Field label="Phone" value={customerPhone} onChange={setCustomerPhone} keyboard="phone-pad" />
+      <Field label="Email" value={customerEmail} onChange={setCustomerEmail} keyboard="email-address" />
+      <Field label="Address" value={customerAddress} onChange={setCustomerAddress} multiline />
+      <Field label="Customer GST" value={customerGst} onChange={setCustomerGst} />
+      <Field label="Kind attention" value={contactName} onChange={setContactName} placeholder="Who it is addressed to" />
+      <Field label="Their designation" value={contactDesignation} onChange={setContactDesignation} />
+      <Field label="Subject" value={subject} onChange={setSubject} placeholder="Supply and installation of ..." />
+      <Field label="System" value={system} onChange={setSystem} placeholder="VRF, water-cooled chiller, rooftop solar" />
+      <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="180 TR, 80 kW" />
+      <Field label="Site" value={siteDescription} onChange={setSiteDescription} multiline />
+
+      <Rows label="Equipment" rows={equipment} onChange={setEquipment} blank={BLANK_ITEM}
+        addLabel="Add an equipment line" render={itemFields} />
+      <Rows label="Accessories" rows={accessories} onChange={setAccessories} blank={BLANK_ITEM}
+        addLabel="Add an accessory line" render={itemFields} />
+
+      <Field label="GST percent" value={gstPercent} onChange={setGstPercent} keyboard="numeric" />
+
+      <Rows label="Payment terms" rows={terms} onChange={setTerms} blank={BLANK_TERM}
+        addLabel="Add a term"
+        render={(row, set) => (
+          <>
+            <Field label="Stage" value={row.label} onChange={set('label')} placeholder="Advance with the order" />
+            <Field label="Percent" value={row.percentage} onChange={set('percentage')} keyboard="numeric" />
+            <Field label="Wording" value={row.wording} onChange={set('wording')} placeholder="As it should read on the offer" multiline />
+          </>
+        )}
+      />
+
+      <Field label="Offer validity" value={offerValidity} onChange={setOfferValidity} placeholder="30 days" />
+      <Field label="Delivery" value={delivery} onChange={setDelivery} placeholder="8 weeks from the order" />
+      <Field label="Notes" value={notes} onChange={setNotes} multiline />
+
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : mode === 'new' ? 'Create the quotation' : 'Save the changes'}
+        onPress={save} disabled={busy} />
+    </FormSheet>
   );
 }
 
@@ -145,4 +379,18 @@ const styles = StyleSheet.create({
   note: { ...type.tiny, color: colour.muted },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   total: { ...type.body, color: colour.text, fontWeight: '700' },
+  lineTotal: { ...type.small, color: colour.text, fontWeight: '700', textAlign: 'right' },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
+  totalBar: {
+    borderTopWidth: 1, borderTopColor: colour.line, paddingVertical: 12,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  },
+  totalLabel: { ...type.tiny, color: colour.muted },
+  totalValue: { ...type.title, color: colour.text },
+  totalSub: { ...type.tiny, color: colour.muted, textAlign: 'right', flexShrink: 1 },
 });

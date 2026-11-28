@@ -13,7 +13,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field } from './EnquiriesScreen';
+import { FormSheet, Field } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, textOf } from '../lib/format';
 

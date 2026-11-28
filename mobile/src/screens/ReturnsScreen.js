@@ -134,6 +134,12 @@ function ReturnSheet({ issue, locations, onClose, onDone }) {
     try {
       if (what === 'reject') {
         await api.post(`/api/inventory/issues/${issue.id}/reject-return`, {});
+      } else if (what === 'used') {
+        /* Nothing is coming back: it was consumed. The balance closes
+           without anything going on a shelf. */
+        const q = Number(qty);
+        if (!(q > 0 && q <= bal)) { setErr(`Enter between 1 and ${bal}.`); setBusy(''); return; }
+        await api.post(`/api/inventory/issues/${issue.id}/mark-used`, { quantity: q });
       } else {
         const q = Number(qty);
         if (!(q > 0 && q <= bal)) { setErr(`Enter between 1 and ${bal}.`); setBusy(''); return; }
@@ -195,6 +201,12 @@ function ReturnSheet({ issue, locations, onClose, onDone }) {
             label={busy === 'accept' ? 'Accepting…' : 'Accept the return'}
             onPress={() => act('accept')}
             disabled={!!busy}
+          />
+          <Button
+            label={busy === 'used' ? 'Saving…' : 'It was used up on site'}
+            tone="plain"
+            disabled={!!busy}
+            onPress={() => act('used')}
           />
           {issue.returnRequested ? (
             <Button

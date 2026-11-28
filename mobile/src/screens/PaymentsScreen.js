@@ -6,13 +6,13 @@
  * list, so the thing most overdue has to be at the top.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field } from './EnquiriesScreen';
-import { colour, type } from '../theme';
+import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, textOf } from '../lib/format';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
@@ -28,6 +28,7 @@ export default function PaymentsScreen() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('Pending');
   const [open, setOpen] = useState(null);
+  const [adding, setAdding] = useState(false);
 
   const state = useRecords('payments', async () => {
     const r = await api.get('/api/payments');
@@ -77,6 +78,11 @@ export default function PaymentsScreen() {
         search={{ value: q, onChange: setQ, placeholder: 'Search reference, person or phone' }}
         filters={<Chips options={tabs} value={status} onChange={setStatus} />}
         countSuffix={owed ? ` · ${money(owed)} outstanding` : ''}
+        footer={
+          <Pressable style={styles.fab} onPress={() => setAdding(true)}>
+            <Text style={styles.fabText}>Raise a payment</Text>
+          </Pressable>
+        }
         renderItem={({ item: p }) => {
           const left = outstanding(p);
           return (
@@ -106,14 +112,27 @@ export default function PaymentsScreen() {
         onClose={() => setOpen(null)}
         onChanged={() => { setOpen(null); state.reload(true); }}
       />
+
+      {adding ? (
+        <NewPaymentForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); state.reload(true); }} />
+      ) : null}
     </>
   );
 }
 
 function PaymentSheet({ payment, onClose, onChanged }) {
   const [form, setForm] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
   if (!payment) return null;
   const p = payment;
+
+  const run = async (tag, fn, fail) => {
+    setErr(''); setBusy(tag);
+    try { await fn(); onChanged(); }
+    catch (e) { setErr((e && e.message) || fail); }
+    finally { setBusy(''); }
+  };
 
   return (
     <>
@@ -154,8 +173,31 @@ function PaymentSheet({ payment, onClose, onChanged }) {
         ]}
         actions={
           <>
-            <Button label="Record a part payment" onPress={() => setForm('part')} />
-            <Button label="Log a follow-up call" tone="plain" onPress={() => setForm('call')} />
+            {err ? <Banner text={err} tone="danger" /> : null}
+            <Button label="Record a part payment" onPress={() => setForm('part')} disabled={!!busy} />
+            <Button label="Log a follow-up call" tone="plain" onPress={() => setForm('call')} disabled={!!busy} />
+            <Button label="Edit this payment" tone="plain" onPress={() => setForm('edit')} disabled={!!busy} />
+            {(p.partPayments || []).length ? (
+              <Button label="Edit or remove a part payment" tone="plain" onPress={() => setForm('parts')} disabled={!!busy} />
+            ) : null}
+            {p.status === 'Lost' ? (
+              <Button
+                label={busy === 'restore' ? 'Restoring…' : 'Put it back on the ledger'}
+                tone="plain" disabled={!!busy}
+                onPress={() => run('restore', () => api.post(`/api/payments/${p.id}/restore`, {}), 'Could not restore it.')}
+              />
+            ) : p.status !== 'Received' ? (
+              <Button label="Write it off as lost" tone="plain" onPress={() => setForm('lost')} disabled={!!busy} />
+            ) : null}
+            <Button
+              label={busy === 'del' ? 'Deleting…' : 'Delete this payment'}
+              tone="plain" disabled={!!busy}
+              onPress={() => confirmDelete({
+                what: 'this payment',
+                detail: `${p.projectOrReference || 'It'} will be removed from the ledger, with its part payments.`,
+                onYes: () => run('del', () => api.del(`/api/payments/${p.id}`), 'Could not delete it.'),
+              })}
+            />
           </>
         }
       />
@@ -165,6 +207,15 @@ function PaymentSheet({ payment, onClose, onChanged }) {
       ) : null}
       {form === 'call' ? (
         <FollowUpForm payment={p} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'edit' ? (
+        <EditPaymentForm payment={p} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'parts' ? (
+        <PartsForm payment={p} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'lost' ? (
+        <LostForm payment={p} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
       ) : null}
     </>
   );
@@ -236,6 +287,172 @@ function FollowUpForm({ payment, onClose, onDone }) {
   );
 }
 
+function NewPaymentForm({ onClose, onDone }) {
+  const [projectOrReference, setRef] = useState('');
+  const [amount, setAmount] = useState('');
+  const [personName, setPerson] = useState('');
+  const [phone, setPhone] = useState('');
+  const [remark, setRemark] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!projectOrReference.trim()) return setErr('Say what the payment is for.');
+    if (!(Number(amount) > 0)) return setErr('Enter an amount greater than zero.');
+    setErr(''); setBusy(true);
+    try {
+      await api.post('/api/payments', {
+        projectOrReference: projectOrReference.trim(),
+        amount: Number(amount),
+        personName: personName.trim(),
+        phone: phone.trim(),
+        remark: remark.trim(),
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not raise the payment.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Raise a payment" onClose={onClose} height="80%">
+      <Field label="What it is for" value={projectOrReference} onChange={setRef} placeholder="KP87 milestone 2" />
+      <Field label="Amount" value={amount} onChange={setAmount} keyboard="numeric" placeholder="0" />
+      <Field label="Who to chase" value={personName} onChange={setPerson} placeholder="Their accounts person" />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
+      <Field label="Remark" value={remark} onChange={setRemark} multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Raising…' : 'Raise it'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function EditPaymentForm({ payment, onClose, onDone }) {
+  const [projectOrReference, setRef] = useState(payment.projectOrReference || '');
+  const [amount, setAmount] = useState(payment.amount !== undefined ? String(payment.amount) : '');
+  const [personName, setPerson] = useState(payment.personName || '');
+  const [phone, setPhone] = useState(payment.phone || '');
+  const [remark, setRemark] = useState(payment.remark || '');
+  const [lastCallDate, setLast] = useState(payment.lastCallDate ? String(payment.lastCallDate).slice(0, 10) : '');
+  const [nextCallDate, setNext] = useState(payment.nextCallDate ? String(payment.nextCallDate).slice(0, 10) : '');
+  const [discussionNotes, setNotes] = useState(payment.discussionNotes || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    setErr(''); setBusy(true);
+    try {
+      await api.patch(`/api/payments/${payment.id}/milestone`, {
+        projectOrReference: projectOrReference.trim(),
+        amount: Number(amount) || 0,
+        personName: personName.trim(),
+        phone: phone.trim(),
+        remark: remark.trim(),
+        lastCallDate: lastCallDate.trim() || undefined,
+        nextCallDate: nextCallDate.trim() || undefined,
+        discussionNotes: discussionNotes.trim(),
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not save the payment.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Edit this payment" onClose={onClose}>
+      <Field label="What it is for" value={projectOrReference} onChange={setRef} />
+      <Field label="Amount" value={amount} onChange={setAmount} keyboard="numeric" />
+      <Field label="Who to chase" value={personName} onChange={setPerson} />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
+      <Field label="Last call" value={lastCallDate} onChange={setLast} placeholder="YYYY-MM-DD" />
+      <Field label="Next call" value={nextCallDate} onChange={setNext} placeholder="YYYY-MM-DD" />
+      <Field label="Notes" value={discussionNotes} onChange={setNotes} multiline />
+      <Field label="Remark" value={remark} onChange={setRemark} multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save the payment'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+function PartsForm({ payment, onClose, onDone }) {
+  const list = payment.partPayments || [];
+  const [i, setI] = useState('0');
+  const n = Number(i);
+  const row = list[n] || {};
+  const [amount, setAmount] = useState(row.amount !== undefined ? String(row.amount) : '');
+  const [date, setDate] = useState(row.date ? String(row.date).slice(0, 10) : '');
+  const [mode, setMode] = useState(row.mode || MODES[0]);
+  const [reference, setReference] = useState(row.reference || '');
+  const [remark, setRemark] = useState(row.remark || '');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+
+  const id = row.id || row._id;
+  const base = `/api/payments/${payment.id}/part-payments/${id}`;
+
+  const run = async (tag, fn, fail) => {
+    setErr(''); setBusy(tag);
+    try { await fn(); onDone(); }
+    catch (e) { setErr((e && e.message) || fail); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <FormSheet title="Part payments" onClose={onClose}>
+      <Select label="Which one" value={i} onChange={(v) => {
+        setI(v);
+        const r = list[Number(v)] || {};
+        setAmount(r.amount !== undefined ? String(r.amount) : '');
+        setDate(r.date ? String(r.date).slice(0, 10) : '');
+        setMode(r.mode || MODES[0]);
+        setReference(r.reference || '');
+        setRemark(r.remark || '');
+      }}
+        options={list.map((r, k) => ({ key: String(k), label: `${rupees(r.amount)} — ${when(r.date)}`, note: r.reference }))} />
+
+      <Field label="Amount" value={amount} onChange={setAmount} keyboard="numeric" />
+      <Field label="Date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
+      <Field label="Reference" value={reference} onChange={setReference} />
+      <Field label="Remark" value={remark} onChange={setRemark} />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy === 'save' ? 'Saving…' : 'Save this part payment'} disabled={!!busy}
+        onPress={() => run('save', () => api.patch(base, {
+          amount: Number(amount) || 0,
+          date: date.trim() || undefined,
+          mode,
+          reference: reference.trim(),
+          remark: remark.trim(),
+        }), 'Could not save it.')} />
+      <Button label={busy === 'del' ? 'Removing…' : 'Remove this part payment'} tone="plain" disabled={!!busy}
+        onPress={() => confirmDelete({
+          what: 'this part payment',
+          detail: `${rupees(row.amount)} received on ${when(row.date)} will be removed, and the outstanding goes back up.`,
+          onYes: () => run('del', () => api.del(base), 'Could not remove it.'),
+        })} />
+    </FormSheet>
+  );
+}
+
+function LostForm({ payment, onClose, onDone }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  return (
+    <FormSheet title="Write it off as lost" onClose={onClose} height="56%">
+      <Banner text="Only a payment with nothing received against it can be written off." />
+      <Field label="Why" value={reason} onChange={setReason} placeholder="The reason, for the record" multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Write it off'} disabled={busy}
+        onPress={async () => {
+          if (!reason.trim()) return setErr('Give a reason.');
+          setErr(''); setBusy(true);
+          try { await api.post(`/api/payments/${payment.id}/lost`, { reason: reason.trim() }); onDone(); }
+          catch (e) { setErr((e && e.message) || 'Could not write it off.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
+  );
+}
+
 const styles = StyleSheet.create({
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
@@ -244,4 +461,10 @@ const styles = StyleSheet.create({
   amount: { ...type.body, color: colour.text, fontWeight: '700' },
   unit: { ...type.tiny, color: colour.muted },
   hint: { ...type.small, color: colour.muted },
+  fab: {
+    position: 'absolute', left: 16, right: 16, bottom: 18,
+    backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',
+    shadowColor: '#101828', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4,
+  },
+  fabText: { ...type.body, color: colour.onInk, fontWeight: '700' },
 });

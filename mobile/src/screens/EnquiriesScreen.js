@@ -13,6 +13,7 @@ import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
 
@@ -127,6 +128,8 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [follow, setFollow] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [assigning, setAssigning] = useState(false);
 
   if (!enquiry) return null;
   const e = enquiry;
@@ -191,21 +194,39 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
             <Button label="Log a follow-up" onPress={() => setFollow(true)} disabled={!!busy} />
+            <Button label="Edit this enquiry" tone="plain" onPress={() => setEditing(true)} disabled={!!busy} />
+            <Button label="Give it to a salesperson" tone="plain" onPress={() => setAssigning(true)} disabled={!!busy} />
             {e.status === 'Open' ? (
               <Button label={busy === 'lost' ? 'Marking…' : 'Mark as lost'} tone="plain" onPress={() => act('lost')} disabled={!!busy} />
             ) : e.status === 'Lost' ? (
               <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen it'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
             ) : null}
+            <Button
+              label={busy === 'del' ? 'Deleting…' : 'Delete this enquiry'}
+              tone="plain" disabled={!!busy}
+              onPress={() => confirmDelete({
+                what: 'this enquiry',
+                detail: `${e.name || 'It'} will be removed, with its follow-ups.`,
+                onYes: async () => {
+                  setErr(''); setBusy('del');
+                  try { await api.del(`/api/enquiries/${e.id}`); onChanged(); }
+                  catch (x) { setErr((x && x.message) || 'Could not delete it.'); }
+                  finally { setBusy(''); }
+                },
+              })}
+            />
           </>
         }
       />
 
       {follow ? (
-        <FollowUpForm
-          enquiry={e}
-          onClose={() => setFollow(false)}
-          onDone={() => { setFollow(false); onChanged(); }}
-        />
+        <FollowUpForm enquiry={e} onClose={() => setFollow(false)} onDone={() => { setFollow(false); onChanged(); }} />
+      ) : null}
+      {editing ? (
+        <EnquiryForm enquiry={e} onClose={() => setEditing(false)} onDone={() => { setEditing(false); onChanged(); }} />
+      ) : null}
+      {assigning ? (
+        <SalesForm enquiry={e} onClose={() => setAssigning(false)} onDone={() => { setAssigning(false); onChanged(); }} />
       ) : null}
     </>
   );
@@ -244,37 +265,41 @@ function FollowUpForm({ enquiry, onClose, onDone }) {
   );
 }
 
-function EnquiryForm({ onClose, onDone }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [segment, setSegment] = useState('Commercial');
-  const [capacity, setCapacity] = useState('');
-  const [value, setValue] = useState('');
-  const [source, setSource] = useState('');
-  const [remark, setRemark] = useState('');
+function EnquiryForm({ enquiry, onClose, onDone }) {
+  const e0 = enquiry || {};
+  const editing = !!enquiry;
+  const [name, setName] = useState(e0.name || '');
+  const [phone, setPhone] = useState(e0.phone || '');
+  const [segment, setSegment] = useState(e0.segment || 'Commercial');
+  const [capacity, setCapacity] = useState(e0.capacity || '');
+  const [value, setValue] = useState(e0.estimatedValue !== undefined ? String(e0.estimatedValue) : '');
+  const [source, setSource] = useState(e0.referenceSource || '');
+  const [remark, setRemark] = useState(e0.remark || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   const save = async () => {
     if (!name.trim()) return setErr('Give the enquiry a name.');
     setErr(''); setBusy(true);
-    try {
-      await api.post('/api/enquiries', {
+    const body = {
         name: name.trim(),
         phone: phone.trim() || undefined,
         segment,
         capacity: capacity.trim() || undefined,
         estimatedValue: value ? Number(value) : undefined,
         referenceSource: source.trim() || undefined,
-        remark: remark.trim() || undefined,
-      });
+      remark: remark.trim() || undefined,
+    };
+    try {
+      if (editing) await api.patch(`/api/enquiries/${e0.id}`, body);
+      else await api.post('/api/enquiries', body);
       onDone();
     } catch (e) { setErr((e && e.message) || 'Could not save the enquiry.'); }
     finally { setBusy(false); }
   };
 
   return (
-    <FormSheet title="New enquiry" onClose={onClose}>
+    <FormSheet title={editing ? 'Edit the enquiry' : 'New enquiry'} onClose={onClose}>
       <Field label="Name" value={name} onChange={setName} placeholder="Who, or which site" />
       <Field label="Phone" value={phone} onChange={setPhone} placeholder="10 digits" keyboard="phone-pad" />
       <Select label="Segment" value={segment} onChange={setSegment}
@@ -284,46 +309,38 @@ function EnquiryForm({ onClose, onDone }) {
       <Field label="Where it came from" value={source} onChange={setSource} placeholder="Reference, site visit, BNI" />
       <Field label="Remark" value={remark} onChange={setRemark} placeholder="Anything worth recording" />
       {err ? <Banner text={err} tone="danger" /> : null}
-      <Button label={busy ? 'Saving…' : 'Save enquiry'} onPress={save} disabled={busy} />
+      <Button label={busy ? 'Saving…' : editing ? 'Save the changes' : 'Save enquiry'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
     </FormSheet>
   );
 }
 
-/* --- the two small form pieces every screen's forms reuse --- */
+function SalesForm({ enquiry, onClose, onDone }) {
+  const people = useRecords('enq-sales', async () => {
+    const r = await api.get('/api/enquiries/sales-candidates');
+    return (r && (r.candidates || r.users)) || [];
+  });
+  const [who, setWho] = useState(enquiry.assignedSalesUserId ? String(enquiry.assignedSalesUserId) : '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const list = people.data || [];
 
-export function FormSheet({ title, onClose, children, height = '90%' }) {
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { maxHeight: height }]}>
-        <View style={styles.grabber} />
-        <View style={styles.head}>
-          <Text style={styles.sheetTitle}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
-        </View>
-        <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
-      </View>
-    </Modal>
-  );
-}
-
-export function Field({ label, value, onChange, placeholder, keyboard, multiline }) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={colour.muted}
-        keyboardType={keyboard || 'default'}
-        multiline={!!multiline}
-        style={[styles.input, multiline && { minHeight: 84, textAlignVertical: 'top' }]}
-      />
-    </View>
+    <FormSheet title="Give it to a salesperson" onClose={onClose} height="56%">
+      <Select label="Salesperson" value={who} onChange={setWho}
+        placeholder={people.loading ? 'Loading…' : 'Choose'}
+        options={[{ key: '', label: 'Nobody — take it back' }, ...list.map((u) => ({ key: String(u.id), label: u.name, note: u.role }))]} />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Save'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try {
+            await api.patch(`/api/enquiries/${enquiry.id}/sales`, { assignedSalesUserId: who || null });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not assign it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
   );
 }
 
