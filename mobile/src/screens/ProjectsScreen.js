@@ -145,7 +145,10 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
               { label: 'Starts', value: when(p.startDate) },
               { label: 'Ends', value: `${when(p.endDate)}${p.endDate ? ` (${due(p.endDate)})` : ''}` },
               { label: 'Manager', value: p.projectManagerName || '—' },
-              { label: 'Engineers', value: (p.assignedEngineerNames || []).join(', ') || '—' },
+              /* The server calls this engineerNames (projectService, the
+                 vProject enrichment); the other spelling never arrived, so
+                 the row always read "—" even with engineers assigned. */
+              { label: 'Engineers', value: (p.engineerNames || p.assignedEngineerNames || []).join(', ') || '—' },
               { label: 'Vendor', value: p.vendor || '—' },
               { label: 'Checklist used', value: p.checklistTemplateName || '—' },
             ],
