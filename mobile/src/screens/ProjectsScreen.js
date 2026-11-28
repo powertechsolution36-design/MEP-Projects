@@ -206,7 +206,7 @@ function TickSheet({ projectId, index, point, onClose, onDone }) {
     setErr(''); setBusy(what);
     try {
       if (what === 'remark') {
-        await api.post(`/api/projects/${projectId}/checklist/${index}/remark`, { remark });
+        await api.patch(`/api/projects/${projectId}/checklist/${index}/remark`, { remark });
       } else {
         await api.post(`/api/projects/${projectId}/checklist/${index}/tick`, { done: !point.done });
       }

@@ -217,7 +217,7 @@ function VisitForm({ contract, onClose, onDone }) {
     if (idx === '') return setErr('Choose the visit.');
     setErr(''); setBusy(true);
     try {
-      await api.put(`/api/contracts/${contract.id}/visits/${idx}`, {
+      await api.patch(`/api/contracts/${contract.id}/visits/${idx}`, {
         completedDate: date.trim() || new Date().toISOString().slice(0, 10),
       });
       onDone();
