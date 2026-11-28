@@ -127,6 +127,7 @@ function IssueForm({ role, onClose, onDone }) {
   const [site, setSite] = useState('');
   const [qty, setQty] = useState('');
   const [remark, setRemark] = useState('');
+  const [date, setDate] = useState('');
   const [open, setOpen] = useState('');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -197,6 +198,7 @@ function IssueForm({ role, onClose, onDone }) {
         staffId,
         site,
         projectId: chosen && chosen.kind === 'project' ? chosen.id : undefined,
+        date: date.trim() || undefined,
         remark: remark || undefined,
       });
       onDone();
@@ -267,6 +269,17 @@ function IssueForm({ role, onClose, onDone }) {
                 onChangeText={setQty}
                 keyboardType="numeric"
                 placeholder="0"
+                placeholderTextColor={colour.muted}
+                style={styles.input}
+              />
+            </View>
+
+            <View style={{ gap: 6 }}>
+              <Text style={styles.label}>Date</Text>
+              <TextInput
+                value={date}
+                onChangeText={setDate}
+                placeholder="Leave blank for today (YYYY-MM-DD)"
                 placeholderTextColor={colour.muted}
                 style={styles.input}
               />

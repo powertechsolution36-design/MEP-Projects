@@ -227,8 +227,12 @@ function PartPaymentForm({ payment, onClose, onDone }) {
   const [mode, setMode] = useState(MODES[0]);
   const [reference, setReference] = useState('');
   const [remark, setRemark] = useState('');
+  const [date, setDate] = useState('');
+  const [invoiceIssued, setInvoiced] = useState('no');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+
+  const over = Number(amount) > left;
 
   const save = async () => {
     const v = Number(amount);
@@ -236,7 +240,15 @@ function PartPaymentForm({ payment, onClose, onDone }) {
     setErr(''); setBusy(true);
     try {
       await api.post(`/api/payments/${payment.id}/part-payments`, {
-        amount: v, mode, reference: reference.trim() || undefined, remark: remark.trim() || undefined,
+        amount: v,
+        mode,
+        date: date.trim() || undefined,
+        reference: reference.trim() || undefined,
+        remark: remark.trim() || undefined,
+        invoiceIssued: invoiceIssued === 'yes',
+        /* More than the balance is usually a typo, so the server asks.
+           Tapping save on a form that already warns you is the answer. */
+        confirmOverpayment: over,
       });
       onDone();
     } catch (e) { setErr((e && e.message) || 'Could not record that.'); }
@@ -248,8 +260,12 @@ function PartPaymentForm({ payment, onClose, onDone }) {
       <Text style={styles.hint}>{rupees(left)} outstanding on {payment.projectOrReference || 'this payment'}.</Text>
       <Field label="Amount received" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
       <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
+      <Field label="Received on" value={date} onChange={setDate} placeholder="Leave blank for today (YYYY-MM-DD)" />
       <Field label="Reference" value={reference} onChange={setReference} placeholder="UTR, cheque number" />
+      <Select label="Invoice raised" value={invoiceIssued} onChange={setInvoiced}
+        options={[{ key: 'no', label: 'Not yet' }, { key: 'yes', label: 'Yes' }]} />
       <Field label="Remark" value={remark} onChange={setRemark} placeholder="Optional" />
+      {over ? <Banner text={`That is more than the ${rupees(left)} outstanding.`} /> : null}
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Record it'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
@@ -382,6 +398,7 @@ function PartsForm({ payment, onClose, onDone }) {
   const [mode, setMode] = useState(row.mode || MODES[0]);
   const [reference, setReference] = useState(row.reference || '');
   const [remark, setRemark] = useState(row.remark || '');
+  const [invoiced, setInvoiced] = useState(row.invoiceIssued ? 'yes' : 'no');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
@@ -405,6 +422,7 @@ function PartsForm({ payment, onClose, onDone }) {
         setMode(r.mode || MODES[0]);
         setReference(r.reference || '');
         setRemark(r.remark || '');
+        setInvoiced(r.invoiceIssued ? 'yes' : 'no');
       }}
         options={list.map((r, k) => ({ key: String(k), label: `${rupees(r.amount)} — ${when(r.date)}`, note: r.reference }))} />
 
@@ -413,6 +431,8 @@ function PartsForm({ payment, onClose, onDone }) {
       <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
       <Field label="Reference" value={reference} onChange={setReference} />
       <Field label="Remark" value={remark} onChange={setRemark} />
+      <Select label="Invoice raised" value={invoiced} onChange={setInvoiced}
+        options={[{ key: 'no', label: 'Not yet' }, { key: 'yes', label: 'Yes' }]} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy === 'save' ? 'Saving…' : 'Save this part payment'} disabled={!!busy}
         onPress={() => run('save', () => api.patch(base, {
@@ -421,6 +441,7 @@ function PartsForm({ payment, onClose, onDone }) {
           mode,
           reference: reference.trim(),
           remark: remark.trim(),
+          invoiceIssued: invoiced === 'yes',
         }), 'Could not save it.')} />
       <Button label={busy === 'del' ? 'Removing…' : 'Remove this part payment'} tone="plain" disabled={!!busy}
         onPress={() => confirmDelete({

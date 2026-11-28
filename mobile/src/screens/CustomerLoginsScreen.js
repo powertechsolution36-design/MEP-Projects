@@ -13,11 +13,10 @@ import { Select } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { when, textOf } from '../lib/format';
 
-const COVERS = [
-  { key: 'projects', label: 'Their projects only' },
-  { key: 'amc', label: 'Their AMC only' },
-  { key: 'both', label: 'Projects and AMC' },
-];
+/* What a portal login can see is two things, and the server keeps them
+   separately: the AMC contract it is tied to, and the list of projects
+   linked to it. There is no "both" flag -- having both is simply
+   having a contract and some projects. */
 
 export default function CustomerLoginsScreen() {
   const [q, setQ] = useState('');
@@ -79,7 +78,8 @@ export default function CustomerLoginsScreen() {
                   label={a.status || 'Pending'}
                   tone={a.status === 'Approved' ? 'ok' : a.status === 'Suspended' ? 'danger' : 'warn'}
                 />
-                {a.cover ? <Pill label={(COVERS.find((c) => c.key === a.cover) || {}).label || a.cover} /> : null}
+                {a.contractId ? <Pill label="AMC" tone="brand" /> : null}
+                {(a.projectIds || []).length ? <Pill label={`${a.projectIds.length} projects`} /> : null}
               </View>
             </View>
             <Text style={styles.chev}>›</Text>
@@ -101,7 +101,11 @@ export default function CustomerLoginsScreen() {
 }
 
 function AccountSheet({ account, onClose, onChanged }) {
-  const [cover, setCover] = useState((account && account.cover) || 'projects');
+  const contracts = useRecords('ca-contracts', async () => {
+    const r = await api.get('/api/contracts');
+    return (r && (r.contracts || r.rows)) || [];
+  });
+  const [contractId, setContractId] = useState((account && account.contractId) ? String(account.contractId) : '');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [linking, setLinking] = useState(false);
@@ -130,18 +134,29 @@ function AccountSheet({ account, onClose, onChanged }) {
           { label: 'Client', value: a.clientName || '—' },
           { label: 'Phone', value: a.phone || '—' },
           { label: 'Signed up', value: when(a.createdAt) },
-          { label: 'Can see', value: (COVERS.find((c) => c.key === a.cover) || {}).label || '—' },
+          { label: 'AMC contract', value: a.contractName || (a.contractId ? 'Linked' : 'None') },
           { label: 'Projects linked', value: String((a.projectIds || []).length) },
         ],
       }]}
       actions={
         <>
           {err ? <Banner text={err} tone="danger" /> : null}
-          <Select label="What they can see" value={cover} onChange={setCover} options={COVERS} />
-          {cover !== a.cover ? (
+          <Select
+            label="AMC contract they can see"
+            value={contractId}
+            onChange={setContractId}
+            placeholder={contracts.loading ? 'Loading contracts…' : 'None'}
+            options={[
+              { key: '', label: 'None — projects only' },
+              ...(contracts.data || []).map((c) => ({
+                key: String(c.id), label: c.customer || 'Contract', note: textOf(c.site, c.amcType),
+              })),
+            ]}
+          />
+          {String(contractId) !== String(a.contractId || '') ? (
             <Button
-              label={busy === 'cover' ? 'Saving…' : 'Save what they can see'}
-              onPress={() => run('cover', () => api.put(`/api/customer-accounts/${a.id}/cover`, { cover }))}
+              label={busy === 'cover' ? 'Saving…' : 'Save the contract'}
+              onPress={() => run('cover', () => api.put(`/api/customer-accounts/${a.id}/cover`, { contractId }))}
               disabled={!!busy}
             />
           ) : null}
@@ -150,7 +165,7 @@ function AccountSheet({ account, onClose, onChanged }) {
           {a.status !== 'Approved' ? (
             <Button
               label={busy === 'approve' ? 'Approving…' : 'Approve this login'}
-              onPress={() => run('approve', () => api.post(`/api/customer-accounts/${a.id}/approve`, { cover }))}
+              onPress={() => run('approve', () => api.post(`/api/customer-accounts/${a.id}/approve`, { contractId }))}
               disabled={!!busy}
             />
           ) : (
@@ -219,11 +234,21 @@ function InviteForm({ onClose, onDone }) {
     const r = await api.get('/api/customer-accounts/invites');
     return (r && (r.invites || r.rows)) || [];
   });
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
+  const contracts = useRecords('inv-contracts', async () => {
+    const r = await api.get('/api/contracts');
+    return (r && (r.contracts || r.rows)) || [];
+  });
+  const projects = useRecords('inv-projects', async () => {
+    const r = await api.get('/api/projects');
+    return (r && (r.projects || r.rows)) || [];
+  });
+  const [contractId, setContractId] = useState('');
+  const [projectIds, setProjectIds] = useState([]);
+  const [link, setLink] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const list = invites.data || [];
+  const toggle = (id) => setProjectIds((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
 
   const run = async (tag, fn, fail) => {
     setErr(''); setBusy(tag);
@@ -234,29 +259,55 @@ function InviteForm({ onClose, onDone }) {
 
   return (
     <FormSheet title="Invite a customer" onClose={onClose}>
-      <Field label="Their email" value={email} onChange={setEmail} keyboard="email-address" placeholder="name@firm.com" />
-      <Field label="Their name" value={name} onChange={setName} placeholder="Who it is for" />
+      <Text style={styles.hint}>
+        An invitation is a link you send the customer yourself. It has to be for
+        their AMC contract, some of their projects, or both.
+      </Text>
+      <Select label="AMC contract" value={contractId} onChange={setContractId}
+        placeholder={contracts.loading ? 'Loading…' : 'None'}
+        options={[{ key: '', label: 'None' },
+          ...(contracts.data || []).map((c) => ({ key: String(c.id), label: c.customer || 'Contract', note: textOf(c.site, c.amcType) }))]} />
+
+      <Text style={styles.heading}>PROJECTS</Text>
+      {(projects.data || []).map((pr) => {
+        const on = projectIds.includes(String(pr.id));
+        return (
+          <Pressable key={pr.id} style={styles.pick} onPress={() => toggle(String(pr.id))}>
+            <View style={[styles.box, on && styles.boxOn]}>{on ? <Text style={styles.boxTick}>✓</Text> : null}</View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pickText} numberOfLines={2}>{pr.name}</Text>
+              <Text style={styles.hint}>{textOf(pr.customer || pr.customerName, pr.division)}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+
+      {link ? <Banner text={`Link ready — share it with them: ${link}`} /> : null}
       {err ? <Banner text={err} tone="danger" /> : null}
-      <Button label={busy === 'send' ? 'Sending…' : 'Send the invitation'} disabled={!!busy}
+      <Button label={busy === 'send' ? 'Creating…' : 'Create the link'} disabled={!!busy}
         onPress={() => {
-          if (!email.trim()) return setErr('Enter their email.');
+          if (!contractId && !projectIds.length) return setErr('Choose the AMC contract or at least one project.');
           run('send', async () => {
-            await api.post('/api/customer-accounts/invites', { email: email.trim(), name: name.trim() || undefined });
-            setEmail(''); setName('');
-          }, 'Could not send the invitation.');
+            const r = await api.post('/api/customer-accounts/invites', {
+              contractId: contractId || undefined,
+              projectIds,
+            });
+            setLink((r && (r.invite && (r.invite.url || r.invite.link))) || 'created');
+            setContractId(''); setProjectIds([]);
+          }, 'Could not create the link.');
         }} />
 
       <Text style={styles.heading}>INVITATIONS SENT</Text>
       {list.length ? list.map((v) => (
         <View key={v.id} style={styles.inviteRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.pickText} numberOfLines={1}>{v.email}</Text>
-            <Text style={styles.hint}>{textOf(v.name, v.status, when(v.createdAt))}</Text>
+            <Text style={styles.pickText} numberOfLines={1}>{v.customerName || v.site || 'Invitation'}</Text>
+            <Text style={styles.hint}>{textOf(v.site, v.status, when(v.createdAt))}</Text>
           </View>
           {v.status !== 'Revoked' ? (
             <Pressable onPress={() => confirmDelete({
               what: 'this invitation',
-              detail: `${v.email} will no longer be able to use the link.`,
+              detail: `${v.customerName || 'The customer'} will no longer be able to use the link.`,
               onYes: () => run('rev', () => api.post(`/api/customer-accounts/invites/${v.id}/revoke`, {}), 'Could not revoke it.'),
             })}>
               <Text style={styles.revoke}>Revoke</Text>

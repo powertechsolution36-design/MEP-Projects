@@ -126,6 +126,10 @@ function ReturnSheet({ issue, locations, onClose, onDone }) {
   const [qty, setQty] = useState(String(issue.requestedQuantity || bal || ''));
   const [damaged, setDamaged] = useState('no');
   const [toId, setToId] = useState(String(issue.fromLocationId || (locations[0] && locations[0].id) || ''));
+  const [remark, setRemark] = useState('');
+  /* If only part comes back, the rest was either used on site or is
+     still out. The server needs telling which. */
+  const [rest, setRest] = useState('out');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
@@ -139,12 +143,16 @@ function ReturnSheet({ issue, locations, onClose, onDone }) {
            without anything going on a shelf. */
         const q = Number(qty);
         if (!(q > 0 && q <= bal)) { setErr(`Enter between 1 and ${bal}.`); setBusy(''); return; }
-        await api.post(`/api/inventory/issues/${issue.id}/mark-used`, { quantity: q });
+        await api.post(`/api/inventory/issues/${issue.id}/mark-used`, { quantity: q, remark: remark.trim() || undefined });
       } else {
         const q = Number(qty);
         if (!(q > 0 && q <= bal)) { setErr(`Enter between 1 and ${bal}.`); setBusy(''); return; }
         await api.post(`/api/inventory/issues/${issue.id}/accept-return`, {
-          quantity: q, damaged: damaged === 'yes', toLocationId: toId,
+          quantity: q,
+          damaged: damaged === 'yes',
+          toLocationId: toId,
+          markRemainingUsed: rest === 'used',
+          remark: remark.trim() || undefined,
         });
       }
       onDone();
@@ -194,6 +202,24 @@ function ReturnSheet({ issue, locations, onClose, onDone }) {
               options={locations.map((l) => ({ key: String(l.id), label: l.name }))}
             />
           ) : null}
+
+          {Number(qty) > 0 && Number(qty) < bal ? (
+            <Select
+              label={`What about the other ${bal - Number(qty)}`}
+              value={rest}
+              onChange={setRest}
+              options={[
+                { key: 'out', label: 'Still out with them' },
+                { key: 'used', label: 'Used up on site — close the line' },
+              ]}
+            />
+          ) : null}
+
+          <View style={{ gap: 6 }}>
+            <Text style={styles.label}>Remark</Text>
+            <TextInput value={remark} onChangeText={setRemark} placeholder="Optional"
+              placeholderTextColor={colour.muted} style={styles.input} />
+          </View>
 
           {err ? <Banner text={err} tone="danger" /> : null}
 

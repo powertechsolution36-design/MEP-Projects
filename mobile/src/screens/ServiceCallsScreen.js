@@ -14,6 +14,7 @@ import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select, PickerModal, Field as PickField } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import SignaturePad from '../components/SignaturePad';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
@@ -264,6 +265,7 @@ function CompleteForm({ call, editing, onClose, onDone }) {
   const [engineerRemark, setEngineerRemark] = useState(r0.engineerRemark || '');
   const [customerRemark, setCustomerRemark] = useState(r0.customerRemark || '');
   const [parts, setParts] = useState(r0.partsWork || []);
+  const [signature, setSignature] = useState(call.clientSignatureImage || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -284,6 +286,7 @@ function CompleteForm({ call, editing, onClose, onDone }) {
       partsWork: parts
         .filter((x) => (x.part || '').trim())
         .map((x) => ({ part: x.part.trim(), action: x.action || 'Repaired', remark: (x.remark || '').trim() })),
+      clientSignatureImage: signature || undefined,
     };
     try {
       if (editing) await api.put(`/api/service-calls/${call.id}/report`, body);
@@ -325,6 +328,7 @@ function CompleteForm({ call, editing, onClose, onDone }) {
           </>
         )}
       />
+      <SignaturePad value={signature} onChange={setSignature} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : editing ? 'Save the report' : 'Complete the call'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
@@ -354,6 +358,8 @@ function ComplaintForm({ onClose, onDone }) {
   const [contactDesignation, setContactDesignation] = useState('');
   const [division, setDivision] = useState('');
   const [complaint, setComplaint] = useState('');
+  const [appointmentDate, setApptDate] = useState('');
+  const [appointmentTime, setApptTime] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -384,7 +390,9 @@ function ComplaintForm({ onClose, onDone }) {
         contactName: contactName.trim() || undefined,
         contactDesignation: contactDesignation.trim() || undefined,
         division: division || undefined,
-        complaint: complaint.trim(),
+        complaintDescription: complaint.trim(),
+        appointmentDate: appointmentDate.trim() || undefined,
+        appointmentTime: appointmentTime.trim() || undefined,
       });
       onDone();
     } catch (e) { setErr((e && e.message) || 'Could not register the complaint.'); }
@@ -423,6 +431,8 @@ function ComplaintForm({ onClose, onDone }) {
       />
       <Field label="The complaint" value={complaint} onChange={setComplaint}
         placeholder="What is wrong, in the customer's words" multiline />
+      <Field label="Appointment date" value={appointmentDate} onChange={setApptDate} placeholder="YYYY-MM-DD" />
+      <Field label="Time" value={appointmentTime} onChange={setApptTime} placeholder="10:00" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Registering…' : 'Register the complaint'} onPress={save} disabled={busy} />
     </FormSheet>
@@ -434,19 +444,24 @@ function PmForm({ onClose, onDone }) {
   const [contractId, setContractId] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
+  const [visitMonth, setVisitMonth] = useState('');
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
   const list = contracts.data || [];
   const chosen = list.find((c) => String(c.id) === String(contractId));
+  const visits = (chosen && chosen.scheduledVisits) || [];
 
   const save = async () => {
     if (!contractId) return setErr('Choose the contract the visit is under.');
     setErr(''); setBusy(true);
     try {
       await api.post(`/api/service-calls/pm/${contractId}`, {
-        date: date.trim() || undefined,
-        time: time.trim() || undefined,
+        appointmentDate: date.trim() || undefined,
+        appointmentTime: time.trim() || undefined,
+        visitMonth: visitMonth || undefined,
+        complaintDescription: note.trim() || 'Preventive maintenance visit',
       });
       onDone();
     } catch (e) { setErr((e && e.message) || 'Could not raise the PM visit.'); }
@@ -469,8 +484,20 @@ function PmForm({ onClose, onDone }) {
       {chosen ? (
         <Banner text={`${chosen.site || 'Site'} — ${chosen.division || 'no division'}. The customer and phone come from the contract.`} />
       ) : null}
+      {visits.length ? (
+        <Select label="Which scheduled visit" value={visitMonth} onChange={setVisitMonth}
+          placeholder="Not tied to one"
+          options={[{ key: '', label: 'Not tied to one' },
+            ...visits.map((v) => ({
+              key: v.month || '',
+              label: v.month || 'Visit',
+              note: v.completedDate ? 'already done' : 'due',
+            }))]} />
+      ) : null}
       <Field label="Visit date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
       <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      <Field label="What the visit is for" value={note} onChange={setNote}
+        placeholder="Preventive maintenance visit" multiline />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Raising…' : 'Raise the PM visit'} onPress={save} disabled={busy} />
     </FormSheet>

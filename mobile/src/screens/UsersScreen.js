@@ -12,7 +12,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field } from '../components/forms';
+import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { textOf } from '../lib/format';
 
@@ -107,6 +107,9 @@ export default function UsersScreen() {
 
 function UserSheet({ subject, me, onClose, onChanged }) {
   const [role, setRole] = useState((subject && subject.role) || '');
+  const [name, setName] = useState((subject && subject.name) || '');
+  const [username, setUsername] = useState((subject && subject.username) || '');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   if (!subject) return null;
@@ -145,24 +148,46 @@ function UserSheet({ subject, me, onClose, onChanged }) {
         isMe ? <Banner text="You cannot change your own account here." /> : (
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
+            <Field label="Name" value={name} onChange={setName} />
+            <Field label="Username" value={username} onChange={setUsername} />
+            <Field label="New password" value={password} onChange={setPassword}
+              placeholder="Leave blank to keep the current one" />
             <Select
-              label="Change the role"
+              label="Role"
               value={role}
               onChange={setRole}
               options={ROLES.map((r) => ({ key: r, label: ROLE_LABEL[r] }))}
             />
-            {role && role !== u.role ? (
-              <Button
-                label={busy === 'role' ? 'Saving…' : `Make them ${ROLE_LABEL[role]}`}
-                onPress={() => patch({ role }, 'role')}
-                disabled={!!busy}
-              />
-            ) : null}
+            <Button
+              label={busy === 'save' ? 'Saving…' : 'Save the changes'}
+              onPress={() => patch({
+                name: name.trim(),
+                username: username.trim(),
+                role,
+                ...(password ? { password } : {}),
+              }, 'save')}
+              disabled={!!busy}
+            />
             <Button
               label={busy === 'active' ? 'Saving…' : u.active === false ? 'Switch the account on' : 'Switch the account off'}
               tone="plain"
               onPress={() => patch({ active: u.active === false }, 'active')}
               disabled={!!busy}
+            />
+            <Button
+              label={busy === 'del' ? 'Deleting…' : 'Delete this account'}
+              tone="plain"
+              disabled={!!busy}
+              onPress={() => confirmDelete({
+                what: 'this account',
+                detail: `${u.name || u.username} will no longer be able to sign in. Work they recorded stays.`,
+                onYes: async () => {
+                  setErr(''); setBusy('del');
+                  try { await api.del(`/api/users/${u.id}`); onChanged(); }
+                  catch (e) { setErr((e && e.message) || 'Could not delete the account.'); }
+                  finally { setBusy(''); }
+                },
+              })}
             />
           </>
         )

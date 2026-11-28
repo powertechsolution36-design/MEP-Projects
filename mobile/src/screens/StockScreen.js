@@ -223,6 +223,7 @@ export default function StockScreen() {
           item={form.item}
           categories={categories}
           locations={locations}
+          allItems={items}
           division={division}
           group={group}
           onClose={() => setForm(null)}
@@ -357,10 +358,43 @@ function PickerSheet({ open, title, options, value, onPick, onClose }) {
   );
 }
 
+/*
+ * Which machines a PCB fits. The owner asked for it in these words:
+ * "a dropdown option in PCB that this PCB belongs to this Indoor from
+ * stock", so the list is the machines, not every item in the store.
+ */
+function FitsPicker({ items, value, onChange }) {
+  const machines = (items || [])
+    .filter((x) => x.group === 'Machines')
+    .slice()
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={styles.hint}>Which machines this PCB belongs to</Text>
+      {machines.length ? machines.map((m) => {
+        const on = value.includes(String(m.id));
+        return (
+          <Pressable key={m.id} style={styles.fitRow} onPress={() => toggle(String(m.id))}>
+            <View style={[styles.fitBox, on && styles.fitBoxOn]}>
+              {on ? <Text style={styles.fitTick}>✓</Text> : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.fitText} numberOfLines={2}>{m.name}</Text>
+              <Text style={styles.hint}>{[m.code, m.subGroup].filter(Boolean).join(' · ')}</Text>
+            </View>
+          </Pressable>
+        );
+      }) : <Text style={styles.hint}>No machines in stock to point at yet.</Text>}
+    </View>
+  );
+}
+
 const ADJUSTMENTS = ['Purchase In', 'Opening Stock', 'Damage / Write-off', 'Adjustment'];
 const UNITS = ['Nos', 'Mtr', 'Kg', 'Ltr', 'Set', 'Box', 'Lot'];
 
-function ItemForm({ mode, item, categories, locations, division, group, onClose, onDone }) {
+function ItemForm({ mode, item, categories, locations, allItems, division, group, onClose, onDone }) {
   const i = item || {};
   const isAdjust = mode === 'adjust';
 
@@ -374,6 +408,12 @@ function ItemForm({ mode, item, categories, locations, division, group, onClose,
   const [minimumStockLevel, setMin] = useState(i.minimumStockLevel !== undefined ? String(i.minimumStockLevel) : '0');
   const [ratePerUnit, setRate] = useState(i.ratePerUnit !== undefined ? String(i.ratePerUnit) : '');
   const [returnable, setReturnable] = useState(i.returnable ? 'yes' : 'no');
+  /* A new item usually arrives with stock; the server takes the opening
+     balance on the create and writes the Opening Stock movement. */
+  const [openingStock, setOpening] = useState('');
+  const [openingLocationId, setOpeningLoc] = useState(String((locations[0] && locations[0].id) || ''));
+  /* "This PCB belongs to this indoor unit" -- the owner's own words. */
+  const [fits, setFits] = useState((i.fitsItemIds || []).map(String));
 
   /* adjustment */
   const [type, setType] = useState(ADJUSTMENTS[0]);
@@ -413,8 +453,15 @@ function ItemForm({ mode, item, categories, locations, division, group, onClose,
           minimumStockLevel: Number(minimumStockLevel) || 0,
           ratePerUnit: Number(ratePerUnit) || 0,
           returnable: returnable === 'yes',
+          fitsItemIds: fits,
         };
-        if (mode === 'new') await api.post('/api/inventory/items', body);
+        if (mode === 'new') {
+          await api.post('/api/inventory/items', {
+            ...body,
+            openingStock: Number(openingStock) || 0,
+            openingLocationId: Number(openingStock) > 0 ? openingLocationId : undefined,
+          });
+        }
         else await api.put(`/api/inventory/items/${i.id}`, body);
       }
       onDone();
@@ -459,6 +506,19 @@ function ItemForm({ mode, item, categories, locations, division, group, onClose,
       <Field label="Rate per unit" value={ratePerUnit} onChange={setRate} keyboard="numeric" />
       <Select label="Comes back after a job" value={returnable} onChange={setReturnable}
         options={[{ key: 'no', label: 'No — consumed' }, { key: 'yes', label: 'Yes — returnable' }]} />
+      {mode === 'new' ? (
+        <>
+          <Field label="Opening stock" value={openingStock} onChange={setOpening} keyboard="numeric"
+            hint="What is on the shelf today. Leave blank for none." />
+          {Number(openingStock) > 0 ? (
+            <Select label="Where it is" value={openingLocationId} onChange={setOpeningLoc}
+              options={locations.map((l) => ({ key: String(l.id), label: l.name }))} />
+          ) : null}
+        </>
+      ) : null}
+      {itemGroup === 'PCB' ? (
+        <FitsPicker items={allItems} value={fits} onChange={setFits} />
+      ) : null}
       {itemGroup === 'Permanent Stock' ? <Banner text="Permanent Stock is always returnable." /> : null}
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : mode === 'new' ? 'Add the item' : 'Save the item'} onPress={save} disabled={busy} />
@@ -516,6 +576,17 @@ const styles = StyleSheet.create({
   pickerTextOn: { color: colour.brand, fontWeight: '700' },
   tick: { color: colour.brand, fontWeight: '700' },
   hint: { ...type.tiny, color: colour.muted },
+  fitRow: {
+    flexDirection: 'row', gap: 12, alignItems: 'flex-start',
+    backgroundColor: colour.surface, borderRadius: radius.md, padding: 12,
+  },
+  fitBox: {
+    width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colour.line,
+    alignItems: 'center', justifyContent: 'center', marginTop: 1,
+  },
+  fitBoxOn: { backgroundColor: colour.ok, borderColor: colour.ok },
+  fitTick: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  fitText: { ...type.body, color: colour.text },
   fab: {
     position: 'absolute', left: 16, right: 16, bottom: 18,
     backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',

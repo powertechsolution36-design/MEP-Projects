@@ -130,6 +130,7 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
   const [follow, setFollow] = useState(false);
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [losing, setLosing] = useState(false);
 
   if (!enquiry) return null;
   const e = enquiry;
@@ -138,8 +139,7 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
   const act = async (what) => {
     setErr(''); setBusy(what);
     try {
-      if (what === 'lost') await api.post(`/api/enquiries/${e.id}/mark-lost`, { lostReason: 'Closed from the phone' });
-      else await api.post(`/api/enquiries/${e.id}/reopen`, {});
+      await api.post(`/api/enquiries/${e.id}/reopen`, {});
       onChanged();
     } catch (x) { setErr((x && x.message) || 'That did not go through.'); }
     finally { setBusy(''); }
@@ -197,7 +197,7 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
             <Button label="Edit this enquiry" tone="plain" onPress={() => setEditing(true)} disabled={!!busy} />
             <Button label="Give it to a salesperson" tone="plain" onPress={() => setAssigning(true)} disabled={!!busy} />
             {e.status === 'Open' ? (
-              <Button label={busy === 'lost' ? 'Marking…' : 'Mark as lost'} tone="plain" onPress={() => act('lost')} disabled={!!busy} />
+              <Button label="Mark as lost" tone="plain" onPress={() => setLosing(true)} disabled={!!busy} />
             ) : e.status === 'Lost' ? (
               <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen it'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
             ) : null}
@@ -228,6 +228,9 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
       {assigning ? (
         <SalesForm enquiry={e} onClose={() => setAssigning(false)} onDone={() => { setAssigning(false); onChanged(); }} />
       ) : null}
+      {losing ? (
+        <LostEnquiryForm enquiry={e} onClose={() => setLosing(false)} onDone={() => { setLosing(false); onChanged(); }} />
+      ) : null}
     </>
   );
 }
@@ -243,9 +246,11 @@ function FollowUpForm({ enquiry, onClose, onDone }) {
     if (!done.trim()) return setErr('Say what was done.');
     setErr(''); setBusy(true);
     try {
+      /* The server reads nextActionDescription; "nextAction" is silently
+         ignored, which is how a follow-up ends up with no next step. */
       await api.post(`/api/enquiries/${enquiry.id}/follow-ups`, {
         actionDone: done.trim(),
-        nextAction: next.trim() || undefined,
+        nextActionDescription: next.trim() || undefined,
         nextActionDate: nextDate.trim() || undefined,
       });
       onDone();
@@ -274,6 +279,7 @@ function EnquiryForm({ enquiry, onClose, onDone }) {
   const [capacity, setCapacity] = useState(e0.capacity || '');
   const [value, setValue] = useState(e0.estimatedValue !== undefined ? String(e0.estimatedValue) : '');
   const [source, setSource] = useState(e0.referenceSource || '');
+  const [rating, setRating] = useState(e0.rating !== undefined && e0.rating !== null ? String(e0.rating) : '');
   const [remark, setRemark] = useState(e0.remark || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -289,6 +295,7 @@ function EnquiryForm({ enquiry, onClose, onDone }) {
         estimatedValue: value ? Number(value) : undefined,
         referenceSource: source.trim() || undefined,
       remark: remark.trim() || undefined,
+      rating: rating === '' ? undefined : Number(rating),
     };
     try {
       if (editing) await api.patch(`/api/enquiries/${e0.id}`, body);
@@ -307,10 +314,38 @@ function EnquiryForm({ enquiry, onClose, onDone }) {
       <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="12 TR, 50 kW" />
       <Field label="Estimated value" value={value} onChange={setValue} placeholder="0" keyboard="numeric" />
       <Field label="Where it came from" value={source} onChange={setSource} placeholder="Reference, site visit, BNI" />
+      <Select label="Rating" value={rating} onChange={setRating}
+        options={[{ key: '', label: 'Not rated' }, ...[1, 2, 3, 4, 5].map((n) => ({ key: String(n), label: `${n}` }))]} />
       <Field label="Remark" value={remark} onChange={setRemark} placeholder="Anything worth recording" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : editing ? 'Save the changes' : 'Save enquiry'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+const LOST_REASONS = ['Price', 'Competitor', 'Postponed', 'No budget', 'No response', 'Other'];
+
+function LostEnquiryForm({ enquiry, onClose, onDone }) {
+  const [reason, setReason] = useState(LOST_REASONS[0]);
+  const [remark, setRemark] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  return (
+    <FormSheet title="Mark the enquiry lost" onClose={onClose} height="60%">
+      <Select label="Why" value={reason} onChange={setReason}
+        options={LOST_REASONS.map((r) => ({ key: r, label: r }))} />
+      <Field label="Anything to add" value={remark} onChange={setRemark} multiline />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Saving…' : 'Mark it lost'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try {
+            await api.post(`/api/enquiries/${enquiry.id}/mark-lost`, { reason, remark: remark.trim() });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not mark it lost.'); }
+          finally { setBusy(false); }
+        }} />
     </FormSheet>
   );
 }

@@ -240,6 +240,10 @@ function RaiseForm({ order, onClose, onDone }) {
 
 function OrderForm({ mode, order, onClose, onDone }) {
   const o = order || {};
+  const managers = useRecords(`so-managers-${o.division || ''}`, async () => {
+    const r = await api.get(`/api/projects/managers?division=${encodeURIComponent(o.division || '')}`);
+    return (r && (r.managers || r.candidates)) || [];
+  }, [o.division]);
   const [projectName, setName] = useState(o.projectName || '');
   const [division, setDivision] = useState(o.division || 'HVAC');
   const [siteAddress, setSite] = useState(o.siteAddress || '');
@@ -252,6 +256,8 @@ function OrderForm({ mode, order, onClose, onDone }) {
   const [highSidePurchase, setHsp] = useState(o.highSidePurchase !== undefined ? String(o.highSidePurchase) : '');
   const [lowSideCost, setLsc] = useState(o.lowSideCost !== undefined ? String(o.lowSideCost) : '');
   const [lowSideTargetExpense, setLst] = useState(o.lowSideTargetExpense !== undefined ? String(o.lowSideTargetExpense) : '');
+  const [lowSideActualExpense, setLsa] = useState(o.lowSideActualExpense !== undefined ? String(o.lowSideActualExpense) : '');
+  const [projectManagerUserId, setPm] = useState(o.projectManagerUserId ? String(o.projectManagerUserId) : '');
   const [crucialPoints, setCrucial] = useState(o.crucialPoints || '');
   const [termsAndConditions, setTerms] = useState(o.termsAndConditions || '');
   const [milestones, setMilestones] = useState(
@@ -274,6 +280,8 @@ function OrderForm({ mode, order, onClose, onDone }) {
       highSidePurchase: Number(highSidePurchase) || 0,
       lowSideCost: Number(lowSideCost) || 0,
       lowSideTargetExpense: Number(lowSideTargetExpense) || 0,
+      lowSideActualExpense: Number(lowSideActualExpense) || 0,
+      projectManagerUserId: projectManagerUserId || undefined,
       crucialPoints: crucialPoints.trim(),
       termsAndConditions: termsAndConditions.trim(),
       paymentMilestones: milestones
@@ -302,6 +310,11 @@ function OrderForm({ mode, order, onClose, onDone }) {
       <Field label="High side purchase" value={highSidePurchase} onChange={setHsp} keyboard="numeric" />
       <Field label="Low side cost" value={lowSideCost} onChange={setLsc} keyboard="numeric" />
       <Field label="Low side target expense" value={lowSideTargetExpense} onChange={setLst} keyboard="numeric" />
+      <Field label="Low side actual expense" value={lowSideActualExpense} onChange={setLsa} keyboard="numeric" />
+      <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
+        placeholder={managers.loading ? 'Loading…' : 'Not set'}
+        options={[{ key: '', label: 'Not set' },
+          ...(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))]} />
       <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
         blank={{ description: '', amount: '' }} addLabel="Add a milestone"
         render={(row, set) => (

@@ -174,18 +174,26 @@ const SIGN = ['ENGINEER', 'CLIENT', 'SALES', 'SERVICE'];
 function NewTemplateForm({ onClose, onDone }) {
   const [name, setName] = useState('');
   const [division, setDivision] = useState('HVAC');
+  const [isDefault, setDefault] = useState('no');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   return (
-    <FormSheet title="New checklist template" onClose={onClose} height="56%">
+    <FormSheet title="New checklist template" onClose={onClose} height="64%">
       <Field label="Name" value={name} onChange={setName} placeholder="HVAC standard" />
       <Select label="Division" value={division} onChange={setDivision} options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      <Select label="Use it for new projects" value={isDefault} onChange={setDefault}
+        options={[{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes — make it the division default' }]} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Creating…' : 'Create it'} disabled={busy}
         onPress={async () => {
           if (!name.trim()) return setErr('Give the template a name.');
           setErr(''); setBusy(true);
-          try { await api.post('/api/checklist-templates', { name: name.trim(), division }); onDone(); }
+          try {
+            await api.post('/api/checklist-templates', {
+              name: name.trim(), division, isDefault: isDefault === 'yes',
+            });
+            onDone();
+          }
           catch (e) { setErr((e && e.message) || 'Could not create it.'); }
           finally { setBusy(false); }
         }} />

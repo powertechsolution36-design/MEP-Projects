@@ -93,6 +93,7 @@ export default function QuotationsScreen() {
 function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [converting, setConverting] = useState(false);
   if (!quotation) return null;
   const x = quotation;
 
@@ -169,10 +170,10 @@ function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
             onPress={() => run('dup', () => api.post(`/api/quotations/${x.id}/duplicate`, {}), 'Could not duplicate it.')}
           />
           <Button
-            label={busy === 'conv' ? 'Converting…' : 'Convert to a sales order'}
+            label="Convert to a sales order"
             tone="plain"
             disabled={!!busy}
-            onPress={() => run('conv', () => api.post(`/api/quotations/${x.id}/convert`, {}), 'Could not convert it.')}
+            onPress={() => setConverting(true)}
           />
           <Button
             label={busy === 'del' ? 'Deleting…' : 'Delete this quotation'}
@@ -184,9 +185,93 @@ function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
               onYes: () => run('del', () => api.del(`/api/quotations/${x.id}`), 'Could not delete it.'),
             })}
           />
+          {converting ? (
+            <ConvertForm
+              quotation={x}
+              onClose={() => setConverting(false)}
+              onDone={() => { setConverting(false); onChanged(); }}
+            />
+          ) : null}
         </>
       }
     />
+  );
+}
+
+/*
+ * Converting is not a button, it is a short form: the order needs the
+ * cost split and a manager, and the website asks for both. Sending an
+ * empty body would create an order with no figures on it.
+ */
+function ConvertForm({ quotation, onClose, onDone }) {
+  const managers = useRecords(`q-managers-${quotation.division || ''}`, async () => {
+    const r = await api.get(`/api/projects/managers?division=${encodeURIComponent(quotation.division || '')}`);
+    return (r && (r.managers || r.candidates)) || [];
+  }, [quotation.division]);
+
+  const [totalCost, setTotal] = useState(String(quotation.grandTotal || ''));
+  const [highSideSelling, setHss] = useState('');
+  const [highSidePurchase, setHsp] = useState('');
+  const [lowSideCost, setLsc] = useState('');
+  const [lowSideTargetExpense, setLst] = useState('');
+  const [lowSideActualExpense, setLsa] = useState('');
+  const [projectManagerUserId, setPm] = useState('');
+  const [milestones, setMilestones] = useState(
+    (quotation.paymentTerms || []).map((t) => ({
+      description: t.label || t.triggerEvent || '',
+      amount: t.percentage
+        ? String(Math.round(((Number(quotation.grandTotal) || 0) * Number(t.percentage)) / 100))
+        : '',
+    }))
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  return (
+    <FormSheet title="Convert to a sales order" onClose={onClose}>
+      <Text style={styles.hint}>
+        The milestones come from this quotation's payment terms, worked out
+        against {rupees(quotation.grandTotal)}. Change anything that is wrong.
+      </Text>
+      <Field label="Total cost" value={totalCost} onChange={setTotal} keyboard="numeric" />
+      <Field label="High side selling" value={highSideSelling} onChange={setHss} keyboard="numeric" />
+      <Field label="High side purchase" value={highSidePurchase} onChange={setHsp} keyboard="numeric" />
+      <Field label="Low side cost" value={lowSideCost} onChange={setLsc} keyboard="numeric" />
+      <Field label="Low side target expense" value={lowSideTargetExpense} onChange={setLst} keyboard="numeric" />
+      <Field label="Low side actual expense" value={lowSideActualExpense} onChange={setLsa} keyboard="numeric" />
+      <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
+        placeholder={managers.loading ? 'Loading…' : 'Choose'}
+        options={(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))} />
+      <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
+        blank={{ description: '', amount: '' }} addLabel="Add a milestone"
+        render={(row, set) => (
+          <>
+            <Field label="Stage" value={row.description} onChange={set('description')} />
+            <Field label="Amount" value={row.amount} onChange={set('amount')} keyboard="numeric" />
+          </>
+        )} />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Converting…' : 'Create the sales order'} disabled={busy}
+        onPress={async () => {
+          setErr(''); setBusy(true);
+          try {
+            await api.post(`/api/quotations/${quotation.id}/convert`, {
+              totalCost: Number(totalCost) || 0,
+              highSideSelling: Number(highSideSelling) || 0,
+              highSidePurchase: Number(highSidePurchase) || 0,
+              lowSideCost: Number(lowSideCost) || 0,
+              lowSideTargetExpense: Number(lowSideTargetExpense) || 0,
+              lowSideActualExpense: Number(lowSideActualExpense) || 0,
+              projectManagerUserId: projectManagerUserId || undefined,
+              paymentMilestones: milestones
+                .filter((m) => (m.description || '').trim())
+                .map((m) => ({ description: m.description.trim(), amount: Number(m.amount) || 0 })),
+            });
+            onDone();
+          } catch (e) { setErr((e && e.message) || 'Could not convert it.'); }
+          finally { setBusy(false); }
+        }} />
+    </FormSheet>
   );
 }
 
@@ -225,6 +310,20 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
   const [offerValidity, setOfferValidity] = useState(q0.offerValidity || '30 days');
   const [delivery, setDelivery] = useState(q0.delivery || '');
   const [notes, setNotes] = useState(q0.notes || '');
+  const [excludedWorks, setExcluded] = useState((q0.excludedWorks || []).join('\n'));
+  const [enquiryId, setEnquiryId] = useState(q0.enquiryId ? String(q0.enquiryId) : '');
+  const [paymentTermTemplateId, setTermTpl] = useState(q0.paymentTermTemplateId ? String(q0.paymentTermTemplateId) : '');
+
+  /* Raising the offer against the lead is what moves that lead to Won
+     when the order follows, so it is asked for here, not inferred. */
+  const enquiries = useRecords('q-enquiries', async () => {
+    const r = await api.get('/api/enquiries');
+    return (r && r.enquiries) || [];
+  });
+  const termTemplates = useRecords('q-term-templates', async () => {
+    const r = await api.get('/api/payment-term-templates?documentType=quotation');
+    return (r && (r.templates || r.rows)) || [];
+  });
   const [equipment, setEquipment] = useState(
     (q0.equipmentItems || []).map((i) => ({
       description: i.description || '', unit: i.unit || 'Nos',
@@ -281,6 +380,10 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
       offerValidity: offerValidity.trim(),
       delivery: delivery.trim(),
       notes: notes.trim(),
+      /* One per line on the phone; a list on the wire, as the site sends it. */
+      excludedWorks: excludedWorks.split('\n').map((x) => x.trim()).filter(Boolean),
+      enquiryId: enquiryId || undefined,
+      paymentTermTemplateId: paymentTermTemplateId || undefined,
       equipmentItems: clean(equipment),
       accessoriesItems: clean(accessories),
       paymentTerms: terms
@@ -331,6 +434,18 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
     >
       <Select label="Division" value={division} onChange={setDivision}
         options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      <Select label="Against which enquiry" value={enquiryId} onChange={(v) => {
+        setEnquiryId(v);
+        const e = (enquiries.data || []).find((x) => String(x.id) === String(v));
+        if (e) {
+          setCustomerName((p) => p || e.name || '');
+          setCustomerPhone((p) => p || e.phone || '');
+          setCapacity((p) => p || e.capacity || '');
+        }
+      }}
+        placeholder={enquiries.loading ? 'Loading enquiries…' : 'Not against one'}
+        options={[{ key: '', label: 'Not against an enquiry' },
+          ...(enquiries.data || []).map((e) => ({ key: String(e.id), label: e.name, note: e.status }))]} />
       <Field label="Customer" value={customerName} onChange={setCustomerName} placeholder="The firm" />
       <Field label="Phone" value={customerPhone} onChange={setCustomerPhone} keyboard="phone-pad" />
       <Field label="Email" value={customerEmail} onChange={setCustomerEmail} keyboard="email-address" />
@@ -350,6 +465,18 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
 
       <Field label="GST percent" value={gstPercent} onChange={setGstPercent} keyboard="numeric" />
 
+      <Select label="Payment-term set" value={paymentTermTemplateId} onChange={(v) => {
+        setTermTpl(v);
+        const t = (termTemplates.data || []).find((x) => String(x.id) === String(v));
+        if (t && (t.rows || []).length) {
+          setTerms(t.rows.map((r) => ({
+            label: r.label || '', percentage: String(r.percentage ?? ''), wording: r.wording || '',
+          })));
+        }
+      }}
+        placeholder={termTemplates.loading ? 'Loading…' : 'Type them below'}
+        options={[{ key: '', label: 'Type them below' },
+          ...(termTemplates.data || []).map((t) => ({ key: String(t.id), label: t.name, note: `${(t.rows || []).length} stages` }))]} />
       <Rows label="Payment terms" rows={terms} onChange={setTerms} blank={BLANK_TERM}
         addLabel="Add a term"
         render={(row, set) => (
@@ -363,6 +490,8 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
 
       <Field label="Offer validity" value={offerValidity} onChange={setOfferValidity} placeholder="30 days" />
       <Field label="Delivery" value={delivery} onChange={setDelivery} placeholder="8 weeks from the order" />
+      <Field label="Excluded works" value={excludedWorks} onChange={setExcluded} multiline
+        hint="One per line." />
       <Field label="Notes" value={notes} onChange={setNotes} multiline />
 
       {err ? <Banner text={err} tone="danger" /> : null}
@@ -380,6 +509,7 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
   total: { ...type.body, color: colour.text, fontWeight: '700' },
   lineTotal: { ...type.small, color: colour.text, fontWeight: '700', textAlign: 'right' },
+  hint: { ...type.small, color: colour.muted, lineHeight: 19 },
   fab: {
     position: 'absolute', left: 16, right: 16, bottom: 18,
     backgroundColor: colour.brand, borderRadius: radius.pill, paddingVertical: 15, alignItems: 'center',

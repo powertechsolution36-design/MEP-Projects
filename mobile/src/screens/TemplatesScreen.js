@@ -206,6 +206,15 @@ function TemplateForm({ kind, mode, template, onClose, onDone }) {
   const [offerValidity, setValidity] = useState(t.offerValidity || '30 days');
   const [delivery, setDelivery] = useState(t.delivery || '');
   const [notes, setNotes] = useState(t.notes || '');
+  const [capacity, setCapacity] = useState(t.capacity || '');
+  const [siteDescription, setSite] = useState(t.siteDescription || '');
+  const [summaryText, setSummary] = useState(t.summaryText || '');
+  const [technicalDescription, setTech] = useState(t.technicalDescription || '');
+  const [designApproval, setDesignApproval] = useState(t.designApproval || '');
+  const [benefitsOfSystem, setBenefits] = useState(t.benefitsOfSystem || '');
+  const [designBy, setDesignBy] = useState(t.designBy || '');
+  const [systemApprovedBy, setApprovedBy] = useState(t.systemApprovedBy || '');
+  const [excludedWorks, setExcluded] = useState((t.excludedWorks || []).join('\n'));
   const [isDefault, setDefault] = useState(t.isDefault ? 'yes' : 'no');
   const [documentType, setDocType] = useState(t.documentType || 'quotation');
   const [rows, setRows] = useState(
@@ -253,6 +262,15 @@ function TemplateForm({ kind, mode, template, onClose, onDone }) {
         if (!name.trim()) { setErr('Give the template a name.'); setBusy(false); return; }
         const body = {
           name: name.trim(), division, subject: subject.trim(), system: system.trim(),
+          capacity: capacity.trim(), siteDescription: siteDescription.trim(),
+          summaryText: summaryText.trim(), technicalDescription: technicalDescription.trim(),
+          designApproval: designApproval.trim(), benefitsOfSystem: benefitsOfSystem.trim(),
+          designBy: designBy.trim(), systemApprovedBy: systemApprovedBy.trim(),
+          excludedWorks: excludedWorks.split('\n').map((x) => x.trim()).filter(Boolean),
+          /* A template keeps its own item lists; they are edited on the
+             website, so they are sent back untouched rather than wiped. */
+          equipmentItems: t.equipmentItems || [],
+          accessoriesItems: t.accessoriesItems || [],
           gstPercent: Number(gstPercent) || 0,
           offerValidity: offerValidity.trim(), delivery: delivery.trim(), notes: notes.trim(),
           isDefault: isDefault === 'yes',
@@ -289,6 +307,15 @@ function TemplateForm({ kind, mode, template, onClose, onDone }) {
         <>
           <Field label="Subject" value={subject} onChange={setSubject} />
           <Field label="System" value={system} onChange={setSystem} />
+          <Field label="Capacity" value={capacity} onChange={setCapacity} />
+          <Field label="Site description" value={siteDescription} onChange={setSite} multiline />
+          <Field label="Summary" value={summaryText} onChange={setSummary} multiline />
+          <Field label="Technical description" value={technicalDescription} onChange={setTech} multiline />
+          <Field label="Design approval" value={designApproval} onChange={setDesignApproval} multiline />
+          <Field label="Benefits of the system" value={benefitsOfSystem} onChange={setBenefits} multiline />
+          <Field label="Designed by" value={designBy} onChange={setDesignBy} />
+          <Field label="System approved by" value={systemApprovedBy} onChange={setApprovedBy} />
+          <Field label="Excluded works" value={excludedWorks} onChange={setExcluded} multiline hint="One per line." />
           <Field label="GST percent" value={gstPercent} onChange={setGst} keyboard="numeric" />
           <Field label="Offer validity" value={offerValidity} onChange={setValidity} />
           <Field label="Delivery" value={delivery} onChange={setDelivery} />

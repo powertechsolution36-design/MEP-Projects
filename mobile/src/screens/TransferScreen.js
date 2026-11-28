@@ -120,6 +120,7 @@ function TransferForm({ role, onClose, onDone }) {
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
   const [qty, setQty] = useState('');
+  const [remark, setRemark] = useState('');
   const [open, setOpen] = useState('');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -181,7 +182,10 @@ function TransferForm({ role, onClose, onDone }) {
     if (available !== null && q > available) return setErr(`Only ${available} ${item.unit || ''} available there.`);
     setSaving(true);
     try {
-      await api.post('/api/inventory/transfers', { itemId, fromLocationId: fromId, toLocationId: toId, quantity: q });
+      await api.post('/api/inventory/transfers', {
+        itemId, fromLocationId: fromId, toLocationId: toId, quantity: q,
+        remark: remark.trim() || undefined,
+      });
       onDone();
     } catch (e) { setErr(e.message || 'Could not transfer the stock.'); }
     finally { setSaving(false); }
