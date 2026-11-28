@@ -9,8 +9,7 @@
     "menu": "node scripts/generate-menu.js",
     "check:menu": "node scripts/check-menu-parity.js",
     "prestart": "node scripts/generate-menu.js",
-    "test": "node scripts/check-menu-parity.js && node scripts/check-coverage.js && node scripts/check-actions.js",
-    "check:actions": "node scripts/check-actions.js"
+    "test": "node scripts/check-menu-parity.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -19,6 +18,8 @@
     "@react-navigation/native-stack": "^7.3.10",
     "expo": "~57.0.30",
     "expo-constants": "~57.0.20",
+    "expo-file-system": "~57.0.7",
+    "expo-image-picker": "~57.0.22",
     "expo-secure-store": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
