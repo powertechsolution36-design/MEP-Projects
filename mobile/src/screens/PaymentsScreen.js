@@ -9,6 +9,8 @@ import { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
@@ -25,6 +27,8 @@ function outstanding(p) {
 }
 
 export default function PaymentsScreen() {
+  const { role } = useAuth();
+  const mayEdit = can(role, 'payment.ledger');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('Pending');
   const [open, setOpen] = useState(null);
@@ -79,9 +83,11 @@ export default function PaymentsScreen() {
         filters={<Chips options={tabs} value={status} onChange={setStatus} />}
         countSuffix={owed ? ` · ${money(owed)} outstanding` : ''}
         footer={
-          <Pressable style={styles.fab} onPress={() => setAdding(true)}>
-            <Text style={styles.fabText}>Raise a payment</Text>
-          </Pressable>
+          mayEdit ? (
+            <Pressable style={styles.fab} onPress={() => setAdding(true)}>
+              <Text style={styles.fabText}>Raise a payment</Text>
+            </Pressable>
+          ) : null
         }
         renderItem={({ item: p }) => {
           const left = outstanding(p);
@@ -109,6 +115,7 @@ export default function PaymentsScreen() {
 
       <PaymentSheet
         payment={open}
+        mayEdit={mayEdit}
         onClose={() => setOpen(null)}
         onChanged={() => { setOpen(null); state.reload(true); }}
       />
@@ -120,7 +127,7 @@ export default function PaymentsScreen() {
   );
 }
 
-function PaymentSheet({ payment, onClose, onChanged }) {
+function PaymentSheet({ payment, mayEdit, onClose, onChanged }) {
   const [form, setForm] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -172,6 +179,7 @@ function PaymentSheet({ payment, onClose, onChanged }) {
           } : null,
         ]}
         actions={
+          !mayEdit ? <Banner text="Only Finance and Admin can change the ledger." /> : (
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
             <Button label="Record a part payment" onPress={() => setForm('part')} disabled={!!busy} />
@@ -199,6 +207,7 @@ function PaymentSheet({ payment, onClose, onChanged }) {
               })}
             />
           </>
+          )
         }
       />
 

@@ -11,6 +11,8 @@ import { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
@@ -18,6 +20,7 @@ import { colour, radius, type } from '../theme';
 import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 export default function SalesOrdersScreen({ route }) {
+  const { role } = useAuth();
   const closing = ((route && route.params && route.params.key) || 'sos') === 'soclosing';
 
   const [q, setQ] = useState('');
@@ -55,7 +58,7 @@ export default function SalesOrdersScreen({ route }) {
         search={{ value: q, onChange: setQ, placeholder: 'Search project, number or site' }}
         filters={<Chips options={divisionTabs(all)} value={div} onChange={setDiv} />}
         footer={
-          closing ? null : (
+          closing || !can(role, 'salesOrder.create') ? null : (
             <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new' })}>
               <Text style={styles.fabText}>New sales order</Text>
             </Pressable>
@@ -83,6 +86,7 @@ export default function SalesOrdersScreen({ route }) {
 
       <OrderSheet
         order={open}
+        role={role}
         closing={closing}
         onClose={() => setOpen(null)}
         onEdit={(o) => { setOpen(null); setForm({ mode: 'edit', order: o }); }}
@@ -101,7 +105,7 @@ export default function SalesOrdersScreen({ route }) {
   );
 }
 
-function OrderSheet({ order, closing, onClose, onEdit, onChanged }) {
+function OrderSheet({ order, role, closing, onClose, onEdit, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [raising, setRaising] = useState(null);
@@ -169,13 +173,18 @@ function OrderSheet({ order, closing, onClose, onEdit, onChanged }) {
       actions={
         <>
           {err ? <Banner text={err} tone="danger" /> : null}
-          {s.closedAt
-            ? <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen the order'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
-            : <Button label={busy === 'close' ? 'Closing…' : 'Close the order'} onPress={() => act('close')} disabled={!!busy} />}
-          <Button label="Edit this order" tone="plain" onPress={() => onEdit(s)} disabled={!!busy} />
-          {(s.milestones || s.paymentMilestones || []).length ? (
+          {can(role, 'salesOrder.close') ? (
+            s.closedAt
+              ? <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen the order'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
+              : <Button label={busy === 'close' ? 'Closing…' : 'Close the order'} onPress={() => act('close')} disabled={!!busy} />
+          ) : null}
+          {can(role, 'salesOrder.edit') ? (
+            <Button label="Edit this order" tone="plain" onPress={() => onEdit(s)} disabled={!!busy} />
+          ) : null}
+          {(s.milestones || s.paymentMilestones || []).length && can(role, 'payment.raise') ? (
             <Button label="Raise a milestone to finance" tone="plain" onPress={() => setRaising(s)} disabled={!!busy} />
           ) : null}
+          {can(role, 'salesOrder.create') ? (
           <Button
             label={busy === 'del' ? 'Deleting…' : 'Delete this order'}
             tone="plain" disabled={!!busy}
@@ -190,6 +199,7 @@ function OrderSheet({ order, closing, onClose, onEdit, onChanged }) {
               },
             })}
           />
+          ) : null}
           {raising ? (
             <RaiseForm order={raising} onClose={() => setRaising(null)} onDone={() => { setRaising(null); onChanged(); }} />
           ) : null}
@@ -239,8 +249,13 @@ function RaiseForm({ order, onClose, onDone }) {
 }
 
 function OrderForm({ mode, order, onClose, onDone }) {
+  const { role } = useAuth();
   const o = order || {};
+  /* Only admin and sales may list Managers; for anyone else the call
+     is refused, so it is not made and the field is not offered. */
+  const mayPickManager = can(role, 'project.managers');
   const managers = useRecords(`so-managers-${o.division || ''}`, async () => {
+    if (!mayPickManager) return [];
     const r = await api.get(`/api/projects/managers?division=${encodeURIComponent(o.division || '')}`);
     return (r && (r.managers || r.candidates)) || [];
   }, [o.division]);
@@ -311,10 +326,12 @@ function OrderForm({ mode, order, onClose, onDone }) {
       <Field label="Low side cost" value={lowSideCost} onChange={setLsc} keyboard="numeric" />
       <Field label="Low side target expense" value={lowSideTargetExpense} onChange={setLst} keyboard="numeric" />
       <Field label="Low side actual expense" value={lowSideActualExpense} onChange={setLsa} keyboard="numeric" />
-      <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
-        placeholder={managers.loading ? 'Loading…' : 'Not set'}
-        options={[{ key: '', label: 'Not set' },
-          ...(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))]} />
+      {mayPickManager ? (
+        <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
+          placeholder={managers.loading ? 'Loading…' : 'Not set'}
+          options={[{ key: '', label: 'Not set' },
+            ...(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))]} />
+      ) : null}
       <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
         blank={{ description: '', amount: '' }} addLabel="Add a milestone"
         render={(row, set) => (

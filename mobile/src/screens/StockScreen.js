@@ -14,6 +14,7 @@ import { View, Text, FlatList, RefreshControl, Pressable, Modal, ScrollView, Sty
 import { api } from '../api/client';
 import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import Loading from '../components/Loading';
 import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row, Button } from '../components/ui';
 import { Select } from '../components/Picker';
@@ -26,6 +27,7 @@ import {
 
 export default function StockScreen() {
   const { role } = useAuth();
+  const mayManage = can(role, 'inventory.manage');
   const locked = PM_DIVISION[role] || '';
 
   const [items, setItems] = useState([]);
@@ -212,6 +214,7 @@ export default function StockScreen() {
         onClose={() => setSheet(null)}
         catName={catName}
         locName={locName}
+        mayManage={mayManage}
         onEdit={(i) => { setSheet(null); setForm({ mode: 'edit', item: i }); }}
         onAdjust={(i) => { setSheet(null); setForm({ mode: 'adjust', item: i }); }}
         onChanged={() => { setSheet(null); load(true); }}
@@ -231,9 +234,11 @@ export default function StockScreen() {
         />
       ) : null}
 
-      <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', item: null })}>
-        <Text style={styles.fabText}>Add a stock item</Text>
-      </Pressable>
+      {mayManage ? (
+        <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', item: null })}>
+          <Text style={styles.fabText}>Add a stock item</Text>
+        </Pressable>
+      ) : null}
 
       <PickerSheet
         open={picker === 'level'}
@@ -277,7 +282,7 @@ function ItemRow({ item, onPress }) {
   );
 }
 
-function ItemSheet({ item, onClose, catName, locName, onEdit, onAdjust, onChanged }) {
+function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjust, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (!item) return null;
@@ -316,6 +321,7 @@ function ItemSheet({ item, onClose, catName, locName, onEdit, onAdjust, onChange
           </View>
 
           {err ? <View style={{ marginTop: 14 }}><Banner text={err} tone="danger" /></View> : null}
+          {!mayManage ? null : (
           <View style={{ marginTop: 20, gap: 10 }}>
             <Button label="Adjust the quantity" onPress={() => onAdjust(item)} disabled={busy} />
             <Button label="Edit this item" tone="plain" onPress={() => onEdit(item)} disabled={busy} />
@@ -334,6 +340,7 @@ function ItemSheet({ item, onClose, catName, locName, onEdit, onAdjust, onChange
               })}
             />
           </View>
+          )}
         </ScrollView>
       </View>
     </Modal>
@@ -392,7 +399,8 @@ function FitsPicker({ items, value, onChange }) {
 }
 
 const ADJUSTMENTS = ['Purchase In', 'Opening Stock', 'Damage / Write-off', 'Adjustment'];
-const UNITS = ['Nos', 'Mtr', 'Kg', 'Ltr', 'Set', 'Box', 'Lot'];
+/* Exactly the server's list -- anything else is refused on save. */
+const UNITS = ['Nos', 'Mtr', 'Kg', 'Set', 'Box', 'Roll', 'Ltr'];
 
 function ItemForm({ mode, item, categories, locations, allItems, division, group, onClose, onDone }) {
   const i = item || {};

@@ -14,8 +14,11 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
+import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 
 export default function QuotationsScreen() {
+  const { role } = useAuth();
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
@@ -65,14 +68,17 @@ export default function QuotationsScreen() {
           </Card>
         )}
         footer={
-          <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', quotation: null })}>
-            <Text style={styles.fabText}>New quotation</Text>
-          </Pressable>
+          can(role, 'quotation.create') ? (
+            <Pressable style={styles.fab} onPress={() => setForm({ mode: 'new', quotation: null })}>
+              <Text style={styles.fabText}>New quotation</Text>
+            </Pressable>
+          ) : null
         }
       />
 
       <QuotationSheet
         quotation={open}
+        role={role}
         onClose={() => setOpen(null)}
         onEdit={(x) => { setOpen(null); setForm({ mode: 'edit', quotation: x }); }}
         onChanged={() => { setOpen(null); state.reload(true); }}
@@ -90,7 +96,7 @@ export default function QuotationsScreen() {
   );
 }
 
-function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
+function QuotationSheet({ quotation, role, onClose, onEdit, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [converting, setConverting] = useState(false);
@@ -175,6 +181,7 @@ function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
             disabled={!!busy}
             onPress={() => setConverting(true)}
           />
+          {can(role, 'quotation.delete') ? (
           <Button
             label={busy === 'del' ? 'Deleting…' : 'Delete this quotation'}
             tone="plain"
@@ -185,6 +192,7 @@ function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
               onYes: () => run('del', () => api.del(`/api/quotations/${x.id}`), 'Could not delete it.'),
             })}
           />
+          ) : null}
           {converting ? (
             <ConvertForm
               quotation={x}
@@ -204,7 +212,12 @@ function QuotationSheet({ quotation, onClose, onEdit, onChanged }) {
  * empty body would create an order with no figures on it.
  */
 function ConvertForm({ quotation, onClose, onDone }) {
+  const { role } = useAuth();
+  /* Only admin and sales may list Managers; for anyone else the call
+     is refused, so it is not made and the field is not offered. */
+  const mayPickManager = can(role, 'project.managers');
   const managers = useRecords(`q-managers-${quotation.division || ''}`, async () => {
+    if (!mayPickManager) return [];
     const r = await api.get(`/api/projects/managers?division=${encodeURIComponent(quotation.division || '')}`);
     return (r && (r.managers || r.candidates)) || [];
   }, [quotation.division]);
@@ -239,9 +252,11 @@ function ConvertForm({ quotation, onClose, onDone }) {
       <Field label="Low side cost" value={lowSideCost} onChange={setLsc} keyboard="numeric" />
       <Field label="Low side target expense" value={lowSideTargetExpense} onChange={setLst} keyboard="numeric" />
       <Field label="Low side actual expense" value={lowSideActualExpense} onChange={setLsa} keyboard="numeric" />
-      <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
-        placeholder={managers.loading ? 'Loading…' : 'Choose'}
-        options={(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))} />
+      {mayPickManager ? (
+        <Select label="Project manager" value={projectManagerUserId} onChange={setPm}
+          placeholder={managers.loading ? 'Loading…' : 'Choose'}
+          options={(managers.data || []).map((m) => ({ key: String(m.id), label: m.name, note: m.role }))} />
+      ) : null}
       <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
         blank={{ description: '', amount: '' }} addLabel="Add a milestone"
         render={(row, set) => (
@@ -293,6 +308,8 @@ function lineTotal(i) {
 }
 
 function QuotationForm({ mode, quotation, onClose, onDone }) {
+  const { role } = useAuth();
+  const maySeeEnquiries = can(role, 'enquiry.view');
   const q0 = quotation || {};
   const [division, setDivision] = useState(q0.division || 'HVAC');
   const [customerName, setCustomerName] = useState(q0.customerName || '');
@@ -317,9 +334,13 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
   /* Raising the offer against the lead is what moves that lead to Won
      when the order follows, so it is asked for here, not inferred. */
   const enquiries = useRecords('q-enquiries', async () => {
+    /* A Manager is not allowed to list enquiries at all, so asking
+       would only produce a 403 and an error banner on a form that is
+       otherwise fine. */
+    if (!maySeeEnquiries) return [];
     const r = await api.get('/api/enquiries');
     return (r && r.enquiries) || [];
-  });
+  }, [maySeeEnquiries]);
   const termTemplates = useRecords('q-term-templates', async () => {
     const r = await api.get('/api/payment-term-templates?documentType=quotation');
     return (r && (r.templates || r.rows)) || [];
@@ -434,6 +455,7 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
     >
       <Select label="Division" value={division} onChange={setDivision}
         options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
+      {maySeeEnquiries ? (
       <Select label="Against which enquiry" value={enquiryId} onChange={(v) => {
         setEnquiryId(v);
         const e = (enquiries.data || []).find((x) => String(x.id) === String(v));
@@ -446,6 +468,7 @@ function QuotationForm({ mode, quotation, onClose, onDone }) {
         placeholder={enquiries.loading ? 'Loading enquiries…' : 'Not against one'}
         options={[{ key: '', label: 'Not against an enquiry' },
           ...(enquiries.data || []).map((e) => ({ key: String(e.id), label: e.name, note: e.status }))]} />
+      ) : null}
       <Field label="Customer" value={customerName} onChange={setCustomerName} placeholder="The firm" />
       <Field label="Phone" value={customerPhone} onChange={setCustomerPhone} keyboard="phone-pad" />
       <Field label="Email" value={customerEmail} onChange={setCustomerEmail} keyboard="email-address" />

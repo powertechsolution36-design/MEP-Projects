@@ -9,8 +9,9 @@
     "menu": "node scripts/generate-menu.js",
     "check:menu": "node scripts/check-menu-parity.js",
     "prestart": "node scripts/generate-menu.js",
-    "test": "node scripts/check-deps.js && node scripts/check-menu-parity.js && node scripts/check-coverage.js && node scripts/check-actions.js",
-    "check:deps": "node scripts/check-deps.js"
+    "test": "node scripts/check-deps.js && node scripts/check-enums.js && node scripts/check-menu-parity.js && node scripts/check-coverage.js && node scripts/check-actions.js",
+    "check:deps": "node scripts/check-deps.js",
+    "check:enums": "node scripts/check-enums.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

@@ -17,7 +17,14 @@ import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
 
-const SEGMENTS = ['Residential', 'Commercial', 'Factory', 'Banquet Hall', 'Hospital', 'Office'];
+/*
+ * Two different lists, which is easy to get wrong and I did: the
+ * SEGMENT is which part of the business the lead belongs to, and the
+ * server requires it. The SITE TYPE is what kind of building it is.
+ * Sending the building type as the segment is refused outright.
+ */
+const SEGMENTS = ['HVAC', 'Solar', 'MEP', 'AMC'];
+const SITE_TYPES = ['Residential', 'Commercial', 'Factory', 'Banquet Hall', 'Hospital', 'Office'];
 
 const MODES = {
   enquiries: { path: '/api/enquiries', key: 'enquiries', noun: 'enquiry', plural: 'enquiries', statusTabs: true },
@@ -59,7 +66,8 @@ export default function EnquiriesScreen({ route }) {
       list = list.filter((e) =>
         String(e.name || '').toLowerCase().includes(s) ||
         String(e.phone || '').includes(s) ||
-        String(e.segment || '').toLowerCase().includes(s));
+        String(e.segment || '').toLowerCase().includes(s) ||
+        String(e.siteType || '').toLowerCase().includes(s));
     }
     /* Soonest next action first -- an enquiry list is a to-do list. */
     return [...list].sort((a, b) => {
@@ -275,7 +283,8 @@ function EnquiryForm({ enquiry, onClose, onDone }) {
   const editing = !!enquiry;
   const [name, setName] = useState(e0.name || '');
   const [phone, setPhone] = useState(e0.phone || '');
-  const [segment, setSegment] = useState(e0.segment || 'Commercial');
+  const [segment, setSegment] = useState(e0.segment || 'HVAC');
+  const [siteType, setSiteType] = useState(e0.siteType || 'Commercial');
   const [capacity, setCapacity] = useState(e0.capacity || '');
   const [value, setValue] = useState(e0.estimatedValue !== undefined ? String(e0.estimatedValue) : '');
   const [source, setSource] = useState(e0.referenceSource || '');
@@ -311,6 +320,10 @@ function EnquiryForm({ enquiry, onClose, onDone }) {
       <Field label="Phone" value={phone} onChange={setPhone} placeholder="10 digits" keyboard="phone-pad" />
       <Select label="Segment" value={segment} onChange={setSegment}
         options={SEGMENTS.map((s) => ({ key: s, label: s }))} />
+      <Select label="Site type" value={siteType} onChange={setSiteType}
+        options={[{ key: '', label: 'Not set' }, ...SITE_TYPES.map((s) => ({ key: s, label: s }))]} />
+      <Select label="Site type" value={siteType} onChange={setSiteType}
+        options={SITE_TYPES.map((s) => ({ key: s, label: s }))} />
       <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="12 TR, 50 kW" />
       <Field label="Estimated value" value={value} onChange={setValue} placeholder="0" keyboard="numeric" />
       <Field label="Where it came from" value={source} onChange={setSource} placeholder="Reference, site visit, BNI" />

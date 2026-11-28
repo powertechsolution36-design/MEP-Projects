@@ -11,6 +11,8 @@ import { useEffect } from 'react';
 import { View, Text, Pressable, Linking, StyleSheet } from 'react-native';
 import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select, PickerModal, Field as PickField } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
@@ -19,8 +21,12 @@ import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 const STATUSES = ['Registered', 'Assigned', 'Scheduled', 'Completed'];
+/* The server checks the gas against this list. */
+const GAS_TYPES = ['R22', 'R32', 'R410A', 'R407C', 'R134a', 'R290', 'Other'];
 
 export default function ServiceCallsScreen({ route }) {
+  const { role } = useAuth();
+  const mayManage = can(role, 'service.manage');
   const mine = ((route && route.params && route.params.key) || 'service') === 'myservice';
 
   const [q, setQ] = useState('');
@@ -93,7 +99,7 @@ export default function ServiceCallsScreen({ route }) {
           </Card>
         )}
         footer={
-          mine ? null : (
+          mine || !mayManage ? null : (
             <View style={styles.fabRow}>
               <Pressable style={[styles.fab, { flex: 1 }]} onPress={() => setRaising('complaint')}>
                 <Text style={styles.fabText}>New complaint</Text>
@@ -306,7 +312,8 @@ function CompleteForm({ call, editing, onClose, onDone }) {
         options={[{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes' }]} />
       {gas === 'yes' ? (
         <>
-          <Field label="Gas type" value={gasType} onChange={setGasType} placeholder="R410A" />
+          <Select label="Gas type" value={gasType || 'R410A'} onChange={setGasType}
+            options={GAS_TYPES.map((g) => ({ key: g, label: g }))} />
           <Field label="Quantity (kg)" value={gasQty} onChange={setGasQty} placeholder="0" keyboard="numeric" />
         </>
       ) : null}

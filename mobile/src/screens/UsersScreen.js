@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
@@ -25,7 +26,9 @@ const ROLE_LABEL = {
 const ROLES = Object.keys(ROLE_LABEL).filter((r) => r !== 'super');
 
 export default function UsersScreen() {
-  const { user } = useAuth();
+  /* `role` below is the list's filter; this one is who is signed in. */
+  const { user, role: myRole } = useAuth();
+  const mayManage = can(myRole, 'user.manage');
   const [q, setQ] = useState('');
   const [role, setRole] = useState('');
   const [open, setOpen] = useState(null);
@@ -85,9 +88,11 @@ export default function UsersScreen() {
           </Card>
         )}
         footer={
-          <Pressable style={styles.fab} onPress={() => setAdding(true)}>
-            <Text style={styles.fabText}>Add a user</Text>
-          </Pressable>
+          mayManage ? (
+            <Pressable style={styles.fab} onPress={() => setAdding(true)}>
+              <Text style={styles.fabText}>Add a user</Text>
+            </Pressable>
+          ) : null
         }
       />
 

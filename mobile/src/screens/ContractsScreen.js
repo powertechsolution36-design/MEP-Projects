@@ -10,6 +10,8 @@ import { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
@@ -20,6 +22,8 @@ const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
 const ORDER = { Expired: 0, 'Expiring Soon': 1, Active: 2 };
 
 export default function ContractsScreen() {
+  const { role } = useAuth();
+  const mayManage = can(role, 'contract.manage');
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(null);
@@ -67,6 +71,7 @@ export default function ContractsScreen() {
         search={{ value: q, onChange: setQ, placeholder: 'Search customer, site or phone' }}
         filters={<Chips options={tabs} value={status} onChange={setStatus} />}
         footer={
+          !mayManage ? null : (
           <View style={styles.fabRow}>
             <Pressable style={[styles.fab, styles.fabIn]} onPress={() => setAdding(true)}>
               <Text style={styles.fabText}>New AMC</Text>
@@ -75,6 +80,7 @@ export default function ContractsScreen() {
               <Text style={[styles.fabText, { color: colour.brand }]}>From a project</Text>
             </Pressable>
           </View>
+          )
         }
         renderItem={({ item: x }) => {
           const visits = x.scheduledVisits || [];
