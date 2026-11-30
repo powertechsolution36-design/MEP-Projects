@@ -768,7 +768,10 @@ function ChallanForm({ send, busy, err, id, onClose }) {
       />
       <Field label="Remark" value={remark} onChange={setRemark} multiline />
       {err}
-      <Button label={busy ? 'Raising…' : 'Raise the challan'} disabled={!!busy}
+      {/* The server refuses a challan with nothing on it; the button
+          waits for a material line rather than letting it be sent. */}
+      <Button label={busy ? 'Raising…' : 'Raise the challan'}
+        disabled={!!busy || !items.some((i) => (i.materialName || '').trim())}
         onPress={() => send('dc',
           () => api.post(`/api/projects/${id}/delivery-challans`, {
             challanNumber: challanNumber.trim() || undefined,

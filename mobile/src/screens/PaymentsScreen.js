@@ -182,7 +182,30 @@ function PaymentSheet({ payment, mayEdit, onClose, onChanged }) {
           !mayEdit ? <Banner text="Only Finance and Admin can change the ledger." /> : (
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
-            <Button label="Record a part payment" onPress={() => setForm('part')} disabled={!!busy} />
+            {/* The website's one-tap "Mark Received" (PaymentLedger's
+                handleMarkFullyReceived): a receipt for the whole balance,
+                which settles the milestone. Offered only while something is
+                still outstanding -- there is nothing to settle on a payment
+                that is already in full. */}
+            {outstanding(p) > 0 ? (
+              <Button
+                label={busy === 'settle' ? 'Recording…' : `Mark ${rupees(outstanding(p))} received in full`}
+                disabled={!!busy}
+                onPress={() => confirmAction({
+                  title: `Mark ${rupees(outstanding(p))} received in full?`,
+                  detail: `This records a receipt for the whole balance on "${p.projectOrReference || 'this payment'}" and settles the milestone.`,
+                  yes: 'Record it',
+                  onYes: () => run('settle', () => api.post(`/api/payments/${p.id}/part-payments`, {
+                    amount: outstanding(p),
+                    date: new Date().toISOString().slice(0, 10),
+                    mode: 'Bank Transfer/NEFT',
+                    remark: 'Marked fully received',
+                    invoiceIssued: false,
+                  }), 'Could not record it.'),
+                })}
+              />
+            ) : null}
+            <Button label="Record a part payment" tone="plain" onPress={() => setForm('part')} disabled={!!busy} />
             <Button label="Log a follow-up call" tone="plain" onPress={() => setForm('call')} disabled={!!busy} />
             <Button label="Edit this payment" tone="plain" onPress={() => setForm('edit')} disabled={!!busy} />
             {/* Received is not a setting: the website shows it as a
