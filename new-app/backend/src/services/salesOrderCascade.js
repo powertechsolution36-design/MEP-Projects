@@ -435,6 +435,64 @@ async function runCreationCascade({ draft, orderNumber, companyId, enquiryId, qu
  * row from the order as it reads it, so a row renamed before this existed
  * also comes out right. This keeps what is STORED in step with it.
  */
+/*
+ * Owner request (30 Nov 2026): "if edit any payment amount in so it should
+ * also change the amount in pending payment."
+ *
+ * The ledger already wrote forward the other way round -- editing a
+ * payment's amount set the SO milestone behind it
+ * (paymentService.editMilestone, locked decision "SO milestone amount
+ * synchronization = A", which made that one direction deliberate and this
+ * one absent). Correcting a milestone on the order therefore left Pending
+ * Payments still asking for the old figure. It now follows, milestone by
+ * milestone, by the index the payment already carries.
+ *
+ * Checked BEFORE the order is saved, so the order and the ledger cannot
+ * end up disagreeing: a milestone cannot be set below what has already
+ * been received against it, which is the ledger's own rule.
+ */
+async function assertMilestoneAmountsAllowed(companyId, salesOrderId, milestones, deps) {
+  if (!deps.paymentRepo || !deps.paymentRepo.listBySalesOrder) return;
+  const rows = await deps.paymentRepo.listBySalesOrder(companyId, salesOrderId);
+  for (const row of rows) {
+    const milestone = (milestones || [])[row.milestoneIndex];
+    if (!milestone) continue;
+    const next = Number(milestone.amount) || 0;
+    const received = (row.partPayments || []).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+    if (next < received) {
+      throw new ServiceError(
+        `Milestone ${row.milestoneIndex + 1} cannot be set to ${next}: ${received} has already been received against it.`,
+        'VALIDATION_ERROR',
+        400
+      );
+    }
+  }
+}
+
+/*
+ * Writes the new amounts onto the payments, then lets the ledger's own
+ * syncPayStatus decide what each one now is -- raising a milestone above
+ * what has come in puts it back on Pending Payments, and its received flag
+ * on the order with it.
+ */
+async function syncPaymentAmountsForSalesOrder(companyId, salesOrderId, milestones, deps) {
+  if (!deps.paymentRepo || !deps.paymentRepo.listBySalesOrder || !deps.paymentRepo.update) return 0;
+  // eslint-disable-next-line global-require
+  const { syncPayStatus } = require('./paymentService');
+  const rows = await deps.paymentRepo.listBySalesOrder(companyId, salesOrderId);
+  let changed = 0;
+  for (const row of rows) {
+    const milestone = (milestones || [])[row.milestoneIndex];
+    if (!milestone) continue;
+    const next = Number(milestone.amount) || 0;
+    if (!next || Number(row.amount) === next) continue;
+    const updated = await deps.paymentRepo.update(companyId, row.id, { amount: next });
+    await syncPayStatus(companyId, updated || { ...row, amount: next }, deps);
+    changed += 1;
+  }
+  return changed;
+}
+
 async function renamePaymentsForSalesOrder(companyId, salesOrderId, previousName, nextName, deps) {
   if (!deps.paymentRepo || !deps.paymentRepo.listBySalesOrder || !deps.paymentRepo.update) return 0;
   if (!nextName) return 0;
@@ -450,6 +508,8 @@ async function renamePaymentsForSalesOrder(companyId, salesOrderId, previousName
 
 module.exports = {
   renamePaymentsForSalesOrder,
+  assertMilestoneAmountsAllowed,
+  syncPaymentAmountsForSalesOrder,
   targetExpenseFor,
   TARGET_EXPENSE_SHARE,
   DEFAULT_TERMS_AND_CONDITIONS,

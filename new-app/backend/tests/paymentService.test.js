@@ -107,7 +107,13 @@ test('editMilestone — Payment-side amount edit writes FORWARD to the SO milest
   assert.equal(so2.paymentMilestones[0].received, true);
 });
 
-test('editSalesOrder (SO-side) amount edit does NOT push forward to the Payment record (locked asymmetric sync, other direction)', async () => {
+/*
+ * Owner request (30 Nov 2026): "if edit any payment amount in so it should
+ * also change the amount in pending payment." This replaces the locked
+ * asymmetric sync: the order side now writes forward as well, so Pending
+ * Payments never asks for a figure the order no longer carries.
+ */
+test('editSalesOrder (SO-side) amount edit pushes forward to the Payment record', async () => {
   const salesOrderService = require('../src/services/salesOrderService');
   const store = createEnquiryFakeStore({
     payments: [soLinkedPayment()],
@@ -115,7 +121,38 @@ test('editSalesOrder (SO-side) amount edit does NOT push forward to the Payment 
   });
   await salesOrderService.editSalesOrder('so1', { paymentMilestones: [{ description: 'Advance', amount: 999999 }] }, { userId: 'u1', companyId: 'co1', role: 'admin' }, store);
   const payment = await store.paymentRepo.findById('co1', 'pay1');
-  assert.equal(payment.amount, 100000); // untouched — SO edit never syncs to Payment
+  assert.equal(payment.amount, 999999);
+  assert.equal(payment.status, 'Pending');
+});
+
+test('editSalesOrder (SO-side) refuses a milestone below what has already been received, and saves neither side', async () => {
+  const salesOrderService = require('../src/services/salesOrderService');
+  const store = createEnquiryFakeStore({
+    payments: [soLinkedPayment({ partPayments: [{ id: 'pp1', amount: 40000, date: '2026-11-30', mode: 'Cash' }] })],
+    salesOrders: [baseSalesOrder()],
+  });
+  await assert.rejects(
+    () => salesOrderService.editSalesOrder('so1', { paymentMilestones: [{ description: 'Advance', amount: 1000 }] }, { userId: 'u1', companyId: 'co1', role: 'admin' }, store),
+    (err) => err.code === 'VALIDATION_ERROR'
+  );
+  const payment = await store.paymentRepo.findById('co1', 'pay1');
+  assert.equal(payment.amount, 100000);
+  const so = await store.salesOrderRepo.findById('co1', 'so1');
+  assert.equal(so.paymentMilestones[0].amount, 100000);
+});
+
+test('editSalesOrder (SO-side) raising a settled milestone puts the payment back on Pending', async () => {
+  const salesOrderService = require('../src/services/salesOrderService');
+  const store = createEnquiryFakeStore({
+    payments: [soLinkedPayment({ status: 'Received', partPayments: [{ id: 'pp1', amount: 100000, date: '2026-11-30', mode: 'Cash' }] })],
+    salesOrders: [baseSalesOrder({ paymentMilestones: [{ description: 'Advance', amount: 100000, received: true }] })],
+  });
+  await salesOrderService.editSalesOrder('so1', { paymentMilestones: [{ description: 'Advance', amount: 150000 }] }, { userId: 'u1', companyId: 'co1', role: 'admin' }, store);
+  const payment = await store.paymentRepo.findById('co1', 'pay1');
+  assert.equal(payment.amount, 150000);
+  assert.equal(payment.status, 'Pending');
+  const so = await store.salesOrderRepo.findById('co1', 'so1');
+  assert.equal(so.paymentMilestones[0].received, false);
 });
 
 test('raiseToFinance — creates the Payment on the fly if missing, populates raised, notifies finance+admin, enforces division-matched PM role', async () => {

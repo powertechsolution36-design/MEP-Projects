@@ -579,6 +579,12 @@ async function editSalesOrder(id, patchInput, actorAuth, deps) {
     patch.lowSideTargetExpense = cascade.targetExpenseFor(patch.lowSideCost);
   }
 
+  // The ledger's rule first: nothing is saved if a milestone would drop
+  // below the money already received against it.
+  if (patch.paymentMilestones) {
+    await cascade.assertMilestoneAmountsAllowed(actorAuth.companyId, id, patch.paymentMilestones, deps);
+  }
+
   const updated = await deps.salesOrderRepo.update(actorAuth.companyId, id, patch);
   // Owner request (19 Nov 2026): changing the Manager on the order has to
   // move the PROJECT too, or the order would name one person while the
@@ -608,6 +614,9 @@ async function editSalesOrder(id, patchInput, actorAuth, deps) {
   }
   if (patch.paymentMilestones) {
     await applyMilestoneLinksToProject(actorAuth.companyId, id, patch.paymentMilestones, deps);
+    // Owner request (30 Nov 2026): the figure on Pending Payments is the
+    // figure on the order.
+    await cascade.syncPaymentAmountsForSalesOrder(actorAuth.companyId, id, patch.paymentMilestones, deps);
   }
   return updated;
 }
