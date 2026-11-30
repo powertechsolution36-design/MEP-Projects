@@ -13,9 +13,9 @@ import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
-import { Card, Pill, Chips, Button, Banner } from '../components/ui';
+import { Card, Pill, Chips, Button, Banner, Segments } from '../components/ui';
 import { Select, PickerModal, Field as PickField } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, confirmAction } from '../components/forms';
 import SignaturePad from '../components/SignaturePad';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
@@ -23,6 +23,23 @@ import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS 
 const STATUSES = ['Registered', 'Assigned', 'Scheduled', 'Completed'];
 /* The server checks the gas against this list. */
 const GAS_TYPES = ['R22', 'R32', 'R410A', 'R407C', 'R134a', 'R290', 'Other'];
+
+/* The service report, exactly as the website and the server define it.
+   The six checks are a fixed set -- the server rejects any other key --
+   and a call cannot be completed until every one of them is answered. */
+const REPORT_CHECKS = ['Cooling Testing', 'Gas Pressure', 'Filter Clean', 'Indoor Coil', 'Outdoor Coil', 'Body Cleaning'];
+const CHECK_DONE = 'Done';
+const CHECK_NOT_DONE = 'Not done';
+const SERVICE_TYPES = ['Installation', 'Warranty', 'AMC', 'Chargeable'];
+
+/* What the Service Type starts at, copied from the website. */
+function defaultServiceType(call) {
+  if (!call) return 'Chargeable';
+  if (call.type === 'PM') return 'AMC';
+  if (call.coverage === 'AMC') return 'AMC';
+  if (call.coverage === 'Warranty') return 'Warranty';
+  return 'Chargeable';
+}
 
 export default function ServiceCallsScreen({ route }) {
   const { role } = useAuth();
@@ -284,14 +301,22 @@ function CallSheet({ call, onClose, onChanged }) {
 
 function CompleteForm({ call, editing, onClose, onDone }) {
   const r0 = (call && call.report) || {};
-  const [service, setService] = useState(r0.serviceDescription || '');
-  const [material, setMaterial] = useState(r0.materialUsed || '');
   const [make, setMake] = useState(r0.make || '');
   const [model, setModel] = useState(r0.model || '');
+  const [capacity, setCapacity] = useState(r0.capacity || '');
+  const [equipType, setEquipType] = useState(r0.type || '');
+  const [material, setMaterial] = useState(r0.materialUsed || '');
+  const [serviceType, setServiceType] = useState(r0.serviceType || defaultServiceType(call));
+  const [amount, setAmount] = useState(r0.amount ? String(r0.amount) : '');
+  const [service, setService] = useState(r0.serviceDescription || '');
+  const [checks, setChecks] = useState(() => {
+    const seed = {};
+    REPORT_CHECKS.forEach((k) => { seed[k] = (r0.checklistResults && r0.checklistResults[k]) || ''; });
+    return seed;
+  });
   const [gas, setGas] = useState(r0.gasFilled ? 'yes' : 'no');
   const [gasType, setGasType] = useState(r0.gasType || '');
   const [gasQty, setGasQty] = useState(r0.gasQtyKg ? String(r0.gasQtyKg) : '');
-  const [amount, setAmount] = useState(r0.amount ? String(r0.amount) : '');
   const [engineerRemark, setEngineerRemark] = useState(r0.engineerRemark || '');
   const [customerRemark, setCustomerRemark] = useState(r0.customerRemark || '');
   const [parts, setParts] = useState(r0.partsWork || []);
@@ -299,39 +324,93 @@ function CompleteForm({ call, editing, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  const save = async () => {
-    if (!service.trim()) return setErr('Say what was done.');
+  /* What the website says is still needed before the call can be
+     completed, and what the server refuses it for: the description, an
+     answer to every one of the six checks, and Repaired or Replaced
+     against every part that was written down. */
+  const missing = [];
+  if (!service.trim()) missing.push('What was done');
+  REPORT_CHECKS.forEach((k) => {
+    if (checks[k] !== CHECK_DONE && checks[k] !== CHECK_NOT_DONE) missing.push(k);
+  });
+  (parts || []).forEach((x) => {
+    const name = String(x.part || '').trim();
+    if (name && x.action !== 'Repaired' && x.action !== 'Replaced') {
+      missing.push(`Repaired or replaced for “${name}”`);
+    }
+  });
+
+  const payload = () => ({
+    make: make.trim() || undefined,
+    model: model.trim() || undefined,
+    capacity: capacity.trim() || undefined,
+    type: equipType.trim() || undefined,
+    materialUsed: material.trim() || undefined,
+    serviceDescription: service.trim(),
+    checklistResults: checks,
+    serviceType,
+    amount: amount ? Number(amount) : 0,
+    engineerRemark: engineerRemark.trim() || undefined,
+    customerRemark: customerRemark.trim() || undefined,
+    partsWork: (parts || [])
+      .filter((x) => (x.part || '').trim())
+      .map((x) => ({ part: x.part.trim(), action: x.action || 'Repaired', remark: (x.remark || '').trim() })),
+    gasFilled: gas === 'yes',
+    gasType: gas === 'yes' ? gasType : '',
+    gasQtyKg: gas === 'yes' && gasQty ? Number(gasQty) : 0,
+  });
+
+  const send = async (fn) => {
     setErr(''); setBusy(true);
-    const body = {
-        serviceDescription: service.trim(),
-        materialUsed: material.trim() || undefined,
-        make: make.trim() || undefined,
-        model: model.trim() || undefined,
-        gasFilled: gas === 'yes',
-        gasType: gas === 'yes' ? (gasType.trim() || undefined) : undefined,
-        gasQtyKg: gas === 'yes' && gasQty ? Number(gasQty) : undefined,
-        amount: amount ? Number(amount) : undefined,
-        engineerRemark: engineerRemark.trim() || undefined,
-        customerRemark: customerRemark.trim() || undefined,
-      partsWork: parts
-        .filter((x) => (x.part || '').trim())
-        .map((x) => ({ part: x.part.trim(), action: x.action || 'Repaired', remark: (x.remark || '').trim() })),
-      clientSignatureImage: signature || undefined,
-    };
-    try {
-      if (editing) await api.put(`/api/service-calls/${call.id}/report`, body);
-      else await api.post(`/api/service-calls/${call.id}/complete`, body);
-      onDone();
-    } catch (e) { setErr((e && e.message) || 'Could not save the report.'); }
+    try { await fn(); onDone(); }
+    catch (e) { setErr((e && e.message) || 'Could not save the report.'); }
     finally { setBusy(false); }
+  };
+
+  /* Correcting the report saves whatever is there; completing is the
+     one-way step, so it waits for the whole report and the client's
+     signature, and asks first. */
+  const saveDraft = () => send(() => api.put(`/api/service-calls/${call.id}/report`, payload()));
+  const complete = () => {
+    if (missing.length) return setErr(`Fill the report first. Still needed: ${missing.join(', ')}.`);
+    if (!signature) return setErr('Client signature is required to complete.');
+    return confirmAction({
+      title: 'Complete this service call?',
+      detail: 'This cannot be undone.',
+      yes: 'Complete it',
+      onYes: () => send(() => api.post(`/api/service-calls/${call.id}/complete`, {
+        clientSignatureImage: signature,
+        ...payload(),
+      })),
+    });
   };
 
   return (
     <FormSheet title={editing ? 'Correct the report' : 'Complete the call'} onClose={onClose}>
-      <Field label="What was done" value={service} onChange={setService} placeholder="Cleaned the filters, replaced the capacitor" multiline />
-      <Field label="Material used" value={material} onChange={setMaterial} placeholder="Optional" />
       <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
       <Field label="Model" value={model} onChange={setModel} placeholder="AM056TNQDKH/TL" />
+      <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="2.0 TR" />
+      <Field label="Equipment type" value={equipType} onChange={setEquipType} placeholder="Split / VRF / Chiller" />
+      <Field label="Material used" value={material} onChange={setMaterial} placeholder="Optional" />
+      <Select label="Service type" value={serviceType} onChange={setServiceType}
+        options={SERVICE_TYPES.map((t) => ({ key: t, label: t }))} />
+      <Field label="Chargeable amount" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
+
+      <Field label="What was done" value={service} onChange={setService}
+        placeholder="Cleaned the filters, replaced the capacitor" multiline />
+
+      <Text style={styles.heading}>SERVICE CHECKLIST</Text>
+      {REPORT_CHECKS.map((k) => (
+        <View key={k} style={styles.checkRow}>
+          <Text style={styles.checkLabel}>{k}</Text>
+          <Segments
+            options={[{ key: CHECK_DONE, label: 'Done' }, { key: CHECK_NOT_DONE, label: 'Not done' }]}
+            value={checks[k]}
+            onChange={(v) => setChecks((c) => ({ ...c, [k]: c[k] === v ? '' : v }))}
+          />
+        </View>
+      ))}
+
       <Select label="Gas filled" value={gas} onChange={setGas}
         options={[{ key: 'no', label: 'No' }, { key: 'yes', label: 'Yes' }]} />
       {gas === 'yes' ? (
@@ -341,9 +420,7 @@ function CompleteForm({ call, editing, onClose, onDone }) {
           <Field label="Quantity (kg)" value={gasQty} onChange={setGasQty} placeholder="0" keyboard="numeric" />
         </>
       ) : null}
-      <Field label="Chargeable amount" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
-      <Field label="Engineer's remark" value={engineerRemark} onChange={setEngineerRemark} placeholder="Optional" multiline />
-      <Field label="Customer's remark" value={customerRemark} onChange={setCustomerRemark} placeholder="Optional" multiline />
+
       <Rows
         label="Parts repaired or replaced"
         rows={parts}
@@ -359,15 +436,28 @@ function CompleteForm({ call, editing, onClose, onDone }) {
           </>
         )}
       />
+
+      <Field label="Engineer's remark" value={engineerRemark} onChange={setEngineerRemark} placeholder="Optional" multiline />
+      <Field label="Customer's remark" value={customerRemark} onChange={setCustomerRemark} placeholder="Optional" multiline />
+
       <SignaturePad value={signature} onChange={setSignature} />
+
+      {missing.length ? <Banner text={`Still needed: ${missing.join(', ')}.`} /> : null}
       {err ? <Banner text={err} tone="danger" /> : null}
-      <Button label={busy ? 'Saving…' : editing ? 'Save the report' : 'Complete the call'} onPress={save} disabled={busy} />
-      <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
+
+      {editing ? (
+        <Button label={busy ? 'Saving…' : 'Save the report'} onPress={saveDraft} disabled={busy} />
+      ) : (
+        <>
+          <Button label={busy ? 'Completing…' : 'Complete the call'} onPress={complete}
+            disabled={busy || missing.length > 0 || !signature} />
+          <Button label={busy ? 'Saving…' : 'Save the report without completing'} tone="plain"
+            onPress={saveDraft} disabled={busy} />
+        </>
+      )}
     </FormSheet>
   );
 }
-
-/* ---- registering work ---- */
 
 function useLookup(key, path, pick) {
   return useRecords(key, async () => {
@@ -616,6 +706,8 @@ function ClientDetailsForm({ call, onClose, onDone }) {
 }
 
 const styles = StyleSheet.create({
+  checkRow: { gap: 6, marginTop: 4 },
+  checkLabel: { ...type.small, color: colour.muted, fontWeight: '600' },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },

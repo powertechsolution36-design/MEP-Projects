@@ -53,6 +53,19 @@ export function Line({ children }) {
  * Deleting is the one thing that cannot be undone by tapping again, so
  * it always asks, and always says what will go.
  */
+/* The same two-button question for anything one-way that is not a
+   deletion -- completing a service call, for one. */
+export function confirmAction({ title, detail, yes = 'Yes', onYes }) {
+  Alert.alert(
+    title,
+    detail || 'This cannot be undone.',
+    [
+      { text: 'Not yet', style: 'cancel' },
+      { text: yes, onPress: onYes },
+    ]
+  );
+}
+
 export function confirmDelete({ what, detail, onYes }) {
   Alert.alert(
     `Delete ${what}?`,
