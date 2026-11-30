@@ -99,6 +99,12 @@ export default function PaymentLedger() {
   // Edit Milestone modal
   const [editMilTarget, setEditMilTarget] = useState(null);
   const [editMilForm, setEditMilForm] = useState({});
+  /* Owner request (30 Nov 2026): a settled payment can be put back.
+     Received is not a stored setting -- syncPayStatus recomputes it from
+     the money in -- so choosing "Not received" takes the money entries
+     off, which is what moves the payment, and its sales-order milestone,
+     back to Pending. */
+  const [editMilStatus, setEditMilStatus] = useState('Received');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -453,6 +459,7 @@ export default function PaymentLedger() {
   // Edit Milestone
   function openEditMilestone(p) {
     setEditMilTarget(p);
+    setEditMilStatus('Received');
     setEditMilForm({
       projectOrReference: p.projectOrReference || '',
       amount: p.amount || '',
@@ -467,8 +474,27 @@ export default function PaymentLedger() {
 
   async function handleEditMilestone() {
     if (!editMilTarget) return;
+    const parts = editMilTarget.partPayments || [];
+    const undoing = editMilTarget.status === 'Received' && editMilStatus === 'Not received';
+    if (undoing) {
+      const n = parts.length;
+      if (!confirm(
+        `Mark this as not received?\n\n` +
+        `The ${n} payment ${n === 1 ? 'entry' : 'entries'} recorded against it, ` +
+        `${money(received(editMilTarget))} in all, will be removed. The payment goes back to ` +
+        `Pending Payments, and so does its sales order milestone.\n\nThis cannot be undone.`
+      )) return;
+    }
     setBusy(true);
     try {
+      /* The entries go first: while they stand, the server will not let the
+         amount be set below them. */
+      if (undoing) {
+        for (const part of parts) {
+          // eslint-disable-next-line no-await-in-loop
+          await api.delete(`/api/payments/${editMilTarget.id}/part-payments/${part.id}`);
+        }
+      }
       await api.patch(`/api/payments/${editMilTarget.id}/milestone`, {
         ...editMilForm,
         amount: Number(editMilForm.amount) || undefined,
@@ -1186,11 +1212,25 @@ export default function PaymentLedger() {
             <div className="filter-field"><label>Discussion</label><input value={editMilForm.discussionNotes || ''} onChange={e => setEditMilForm(f => ({ ...f, discussionNotes: e.target.value }))} /></div>
             <div className="filter-field">
               <label>Status</label>
-              <input value={`${editMilTarget.status}${received(editMilTarget) > 0 && editMilTarget.status === 'Pending' ? ' (part paid)' : ''}`} readOnly />
+              {editMilTarget.status === 'Received' ? (
+                <select value={editMilStatus} onChange={e => setEditMilStatus(e.target.value)}>
+                  <option value="Received">Received</option>
+                  <option value="Not received">Not received</option>
+                </select>
+              ) : (
+                <input value={`${editMilTarget.status}${received(editMilTarget) > 0 && editMilTarget.status === 'Pending' ? ' (part paid)' : ''}`} readOnly />
+              )}
             </div>
-            {received(editMilTarget) > 0 && (
+            {editMilTarget.status === 'Received' && editMilStatus === 'Not received' ? (
+              <p className="field-hint" style={{ color: '#c62828' }}>
+                Saving removes the {(editMilTarget.partPayments || []).length}{' '}
+                {(editMilTarget.partPayments || []).length === 1 ? 'entry' : 'entries'} recorded against this
+                payment, {money(received(editMilTarget))} in all, and puts it back on Pending Payments
+                along with its sales order milestone.
+              </p>
+            ) : received(editMilTarget) > 0 ? (
               <p className="field-hint">{money(received(editMilTarget))} already received — the amount cannot be set below that.</p>
-            )}
+            ) : null}
             <div className="modal-actions">
               <button className="btn sec sm" onClick={() => setEditMilTarget(null)}>Cancel</button>
               <button className="btn pri sm" onClick={handleEditMilestone} disabled={busy}>Save</button>
