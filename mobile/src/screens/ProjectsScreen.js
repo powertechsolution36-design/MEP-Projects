@@ -9,10 +9,12 @@
  * that would be wrong for two thirds of the work.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import SignaturePad from '../components/SignaturePad';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
-import { Card, Pill, Chips, Button, Banner } from '../components/ui';
+import { Card, Pill, Chips, Button, Banner, Row } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
 import { PhotoPicker } from '../components/PhotoPicker';
@@ -25,6 +27,25 @@ const STAGES = {
   MEP: ['Concept', 'Design In Progress', 'Internal Review', 'Client Review', 'Delivered'],
 };
 const SIGN = ['ENGINEER', 'CLIENT', 'SALES', 'SERVICE'];
+
+/* Who may approve which kind of point, and which role manages which
+   division. Both copied from the website (ProjectDetail.jsx SIGN_ROLES and
+   PM_DIV); the server enforces the same two tables, so offering a button
+   the server would refuse only produces an error the person cannot act on. */
+const SIGN_ROLES = {
+  ENGINEER: ['engineer', 'hvac_pm', 'solar_pm', 'mep_pm', 'admin'],
+  CLIENT: ['engineer', 'hvac_pm', 'solar_pm', 'mep_pm', 'service_eng', 'admin'],
+  SALES: ['sales', 'admin'],
+  SERVICE: ['service_mgr', 'service_eng', 'admin'],
+};
+const PM_DIV = { hvac_pm: 'HVAC', solar_pm: 'Solar', mep_pm: 'MEP' };
+
+/* The checklist may be ticked only once the timeline is set and at least
+   one point has a target date -- the server refuses otherwise. */
+function timelineReady(project) {
+  const planned = (project.checklist || []).filter((c) => !!c.targetDate).length;
+  return Boolean(project.timelineSet) && planned > 0;
+}
 
 export default function ProjectsScreen() {
   const [q, setQ] = useState('');
@@ -216,7 +237,6 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
             <Button label="Add a checklist point" tone="plain" onPress={() => setForm({ kind: 'addPoint' })} />
             <Button label="Apply a checklist template" tone="plain" onPress={() => setForm({ kind: 'applyTemplate' })} />
             <Button label="Set the target dates" tone="plain" onPress={() => setForm({ kind: 'timeline' })} />
-            <Button label="Change the stage" tone="plain" onPress={() => setForm({ kind: 'stage' })} />
             <Button label="Assign the engineers" tone="plain" onPress={() => setForm({ kind: 'engineers' })} />
             <Button label="Assign the manager" tone="plain" onPress={() => setForm({ kind: 'manager' })} />
             <Button label="Rename the project" tone="plain" onPress={() => setForm({ kind: 'name' })} />
@@ -313,7 +333,6 @@ function ProjectForm({ kind, index, point, project, onClose, onDone }) {
   if (kind === 'addPoint') return <AddPointForm send={send} busy={busy} err={Err} id={id} onClose={onClose} />;
   if (kind === 'applyTemplate') return <ApplyTemplateForm send={send} busy={busy} err={Err} project={project} onClose={onClose} />;
   if (kind === 'timeline') return <TimelineForm send={send} busy={busy} err={Err} project={project} onClose={onClose} />;
-  if (kind === 'stage') return <StageForm send={send} busy={busy} err={Err} project={project} onClose={onClose} />;
   if (kind === 'engineers') return <EngineersForm send={send} busy={busy} err={Err} project={project} onClose={onClose} />;
   if (kind === 'manager') return <ManagerForm send={send} busy={busy} err={Err} project={project} onClose={onClose} />;
   if (kind === 'update') return <UpdateForm send={send} busy={busy} err={Err} id={id} onClose={onClose} />;
@@ -354,83 +373,174 @@ function SingleField({ title, label, initial, onClose, busy, err, onSave, placeh
 }
 
 function PointForm({ project, index, point, busy, err, send, onClose }) {
-  const id = project.id;
+  const { user } = useAuth();
+  const role = (user && user.role) || '';
+  const base = `/api/projects/${project.id}/checklist/${index}`;
+
+  /* The same gates the website puts on this row (ProjectDetail.jsx):
+     ticking, a remark and photos belong to the PM or an assigned engineer
+     while the project is not in service; approving belongs to whoever
+     carries that point's sign-off; the counter-signature is the PM's; and
+     the wording, the dates and the milestone link are the PM's alone. */
+  const isPM = role === 'admin' || PM_DIV[role] === project.division;
+  const isEng = (project.assignedEngineerIds || [])
+    .some((e) => String(e) === String((user && user.id) || ''));
+  const canAct = isPM || isEng;
+  const notInService = project.status !== 'In Service';
+  const tlReady = timelineReady(project);
+
+  const approval = point.approval || {};
+  const approved = Boolean(approval.approverName);
+  const isClient = point.signResponsibility === 'CLIENT';
+  const canApprove = Boolean(point.done) && !approved
+    && (SIGN_ROLES[point.signResponsibility] || []).includes(role);
+  const canPmSign = isPM && Boolean(point.done) && approved && !point.pmSigned;
+
+  const [remark, setRemark] = useState(point.remark || '');
+  const [approver, setApprover] = useState('');
+  const [approvalRemark, setApprovalRemark] = useState(approval.approvalRemark || '');
+  const [signature, setSignature] = useState('');
+  const [guard, setGuard] = useState('');
   const [text, setText] = useState(point.text || '');
   const [sign, setSign] = useState(point.signResponsibility || 'ENGINEER');
-  const [remark, setRemark] = useState(point.remark || '');
   const [target, setTarget] = useState(point.targetDate ? String(point.targetDate).slice(0, 10) : '');
   const [completed, setCompleted] = useState(point.completedDate ? String(point.completedDate).slice(0, 10) : '');
-  const [approver, setApprover] = useState((point.approval && point.approval.approverName) || '');
-  const [approvalRemark, setApprovalRemark] = useState((point.approval && point.approval.approvalRemark) || '');
   const [milestone, setMilestone] = useState(
     point.releasesMilestoneIndex === null || point.releasesMilestoneIndex === undefined
       ? '' : String(point.releasesMilestoneIndex)
   );
 
-  const base = `/api/projects/${id}/checklist/${index}`;
+  /* A client's point is signed on the phone by the client: the name and the
+     drawn signature are both required, exactly as on the website. */
+  const approve = () => {
+    if (isClient && !approver.trim()) return setGuard('Enter client name');
+    if (isClient && !signature) return setGuard('Client signature required');
+    setGuard('');
+    return send('approve', () => api.post(`${base}/approve`, {
+      approverName: approver.trim(),
+      approvalRemark: approvalRemark.trim(),
+      signatureImage: signature || '',
+    }), 'Could not approve it.');
+  };
+
+  const state = point.pmSigned ? 'Counter-signed by the manager'
+    : approved ? 'Signed off — waiting for the manager to counter-sign'
+    : point.done ? `Done — waiting for the ${point.signResponsibility} sign-off`
+    : 'Not done yet';
 
   return (
     <FormSheet title={point.done ? 'Checklist point' : 'Mark this done'} onClose={onClose}>
       <Text style={styles.pointText}>{point.text}</Text>
+      <Text style={styles.checkNote}>{textOf(`${point.signResponsibility} signs it`, state)}</Text>
+      {guard ? <Banner text={guard} tone="danger" /> : null}
 
-      <Button
-        label={busy === 'tick' ? 'Saving…' : point.done ? 'Mark it not done' : 'Mark it done'}
-        onPress={() => send('tick', () => api.post(`${base}/tick`, { done: !point.done }), 'Could not change it.')}
-        disabled={!!busy}
-      />
+      {canAct && notInService ? (
+        <>
+          <Button
+            label={busy === 'tick' ? 'Saving…' : point.done ? 'Mark it not done' : 'Mark it done'}
+            onPress={() => send('tick', () => api.post(`${base}/tick`, { done: !point.done }), 'Could not change it.')}
+            disabled={!!busy || (!point.done && !tlReady)}
+          />
+          {!point.done && !tlReady ? (
+            <Text style={styles.checkNote}>Set the target dates first — the checklist cannot be ticked until the timeline is set.</Text>
+          ) : null}
 
-      <Field label="Remark" value={remark} onChange={setRemark} placeholder="What was done, or what is holding it up" multiline />
-      <Button label={busy === 'remark' ? 'Saving…' : 'Save the remark'} tone="plain" disabled={!!busy}
-        onPress={() => send('remark', () => api.patch(`${base}/remark`, { remark }), 'Could not save the remark.')} />
+          <Field label="Remark" value={remark} onChange={setRemark}
+            placeholder="What was done, or what is holding it up" multiline />
+          <Button label={busy === 'remark' ? 'Saving…' : 'Save the remark'} tone="plain" disabled={!!busy}
+            onPress={() => send('remark', () => api.patch(`${base}/remark`, { remark }), 'Could not save the remark.')} />
 
-      <PhotoPicker
-        label="Photos"
-        existing={point.photos || []}
-        busy={busy === 'photo'}
-        onPick={(dataUrl) => send('photo', () => api.post(`${base}/photos`, { photo: dataUrl }), 'Could not add the photo.')}
-      />
-
-      <Text style={styles.heading}>DATES</Text>
-      <Field label="Target date" value={target} onChange={setTarget} placeholder="YYYY-MM-DD" />
-      <Field label="Completed date" value={completed} onChange={setCompleted} placeholder="YYYY-MM-DD" />
-      <Button label={busy === 'dates' ? 'Saving…' : 'Save the dates'} tone="plain" disabled={!!busy}
-        onPress={() => send('dates',
-          () => api.patch(`${base}/target-date`, {
-            targetDate: target.trim() || null,
-            completedDate: completed.trim() || null,
-          }), 'Could not save the dates.')} />
+          <PhotoPicker
+            label="Photos"
+            existing={point.photos || []}
+            busy={busy === 'photo'}
+            onPick={(dataUrl) => send('photo', () => api.post(`${base}/photos`, { photo: dataUrl }), 'Could not add the photo.')}
+          />
+        </>
+      ) : (
+        <View style={styles.readOnly}>
+          <Row label="Remark" value={point.remark || '—'} />
+          <Row label="Photos" value={String((point.photos || []).length)} />
+        </View>
+      )}
 
       <Text style={styles.heading}>SIGN-OFF</Text>
-      <Field label="Approver's name" value={approver} onChange={setApprover} placeholder="Who signed it off" />
-      <Field label="Approval remark" value={approvalRemark} onChange={setApprovalRemark} multiline />
-      <Button label={busy === 'approve' ? 'Saving…' : 'Approve this point'} tone="plain" disabled={!!busy}
-        onPress={() => send('approve',
-          () => api.post(`${base}/approve`, {
-            approverName: approver.trim(),
-            approvalRemark: approvalRemark.trim(),
-          }), 'Could not approve it.')} />
-      <Button label={busy === 'pm' ? 'Saving…' : point.pmSigned ? 'PM counter-signed' : 'Counter-sign as PM'}
-        tone="plain" disabled={!!busy || !!point.pmSigned}
-        onPress={() => send('pm', () => api.post(`${base}/pm-sign`, {}), 'Could not counter-sign.')} />
+      {approved ? (
+        <>
+          <View style={styles.readOnly}>
+            <Row label="Approved by" value={approval.approverName} strong />
+            <Row label="As" value={approval.approvedByRole || point.signResponsibility} />
+            <Row label="On" value={when(approval.approvedDate)} />
+            <Row label="Remark" value={approval.approvalRemark || '—'} />
+            <Row label="Manager" value={point.pmSigned ? 'Counter-signed' : 'Not counter-signed yet'} />
+          </View>
+          {approval.signatureImage
+            ? <Image source={{ uri: approval.signatureImage }} style={styles.sigShot} resizeMode="contain" />
+            : null}
+        </>
+      ) : canApprove ? (
+        <>
+          {isClient ? (
+            <>
+              <Field label="Client name" value={approver} onChange={setApprover}
+                placeholder="Name of the person approving on site" />
+              <SignaturePad label="Client signature" value={signature} onChange={setSignature} />
+            </>
+          ) : (
+            <Text style={styles.checkNote}>
+              {`Approving as ${(user && user.name) || 'you'} for the ${point.signResponsibility} sign-off.`}
+            </Text>
+          )}
+          <Field label="Remark" value={approvalRemark} onChange={setApprovalRemark} multiline />
+          <Button label={busy === 'approve' ? 'Saving…' : 'Approve this point'} disabled={!!busy} onPress={approve} />
+        </>
+      ) : (
+        <Text style={styles.checkNote}>
+          {point.done
+            ? `This point waits for a ${point.signResponsibility} sign-off; your login cannot give it.`
+            : 'It has to be marked done before anyone can sign it off.'}
+        </Text>
+      )}
 
-      <Text style={styles.heading}>THE POINT ITSELF</Text>
-      <Field label="Wording" value={text} onChange={setText} multiline />
-      <Select label="Who signs it" value={sign} onChange={setSign} options={SIGN.map((x) => ({ key: x, label: x }))} />
-      <Field label="Releases payment milestone (number, blank for none)" value={milestone}
-        onChange={setMilestone} keyboard="numeric" />
-      <Button label={busy === 'edit' ? 'Saving…' : 'Save the point'} tone="plain" disabled={!!busy}
-        onPress={() => send('edit', async () => {
-          await api.patch(base, { text: text.trim(), signResponsibility: sign });
-          await api.patch(`${base}/milestone-link`, {
-            milestoneIndex: milestone.trim() === '' ? null : Number(milestone),
-          });
-        }, 'Could not save the point.')} />
-      <Button label={busy === 'drop' ? 'Removing…' : 'Remove this point'} tone="plain" disabled={!!busy}
-        onPress={() => confirmDelete({
-          what: 'this checklist point',
-          detail: `“${point.text}” will be taken off this project's checklist.`,
-          onYes: () => send('drop', () => api.del(base), 'Could not remove the point.'),
-        })} />
+      {canPmSign ? (
+        <Button label={busy === 'pm' ? 'Saving…' : 'Counter-sign as the manager'} tone="plain" disabled={!!busy}
+          onPress={() => send('pm', () => api.post(`${base}/pm-sign`, {}), 'Could not counter-sign.')} />
+      ) : null}
+
+      {isPM ? (
+        <>
+          <Text style={styles.heading}>DATES</Text>
+          <Field label="Target date" value={target} onChange={setTarget} placeholder="YYYY-MM-DD" />
+          <Field label="Completed date" value={completed} onChange={setCompleted} placeholder="YYYY-MM-DD" />
+          <Button label={busy === 'dates' ? 'Saving…' : 'Save the dates'} tone="plain" disabled={!!busy}
+            onPress={() => send('dates',
+              () => api.patch(`${base}/target-date`, {
+                targetDate: target.trim() || null,
+                completedDate: completed.trim() || null,
+              }), 'Could not save the dates.')} />
+
+          <Text style={styles.heading}>THE POINT ITSELF</Text>
+          <Field label="Wording" value={text} onChange={setText} multiline />
+          <Select label="Who signs it" value={sign} onChange={setSign} options={SIGN.map((x) => ({ key: x, label: x }))} />
+          <Field label="Releases payment milestone (number, blank for none)" value={milestone}
+            onChange={setMilestone} keyboard="numeric" />
+          <Button label={busy === 'edit' ? 'Saving…' : 'Save the point'} tone="plain" disabled={!!busy}
+            onPress={() => send('edit', async () => {
+              await api.patch(base, { text: text.trim(), signResponsibility: sign });
+              await api.patch(`${base}/milestone-link`, {
+                milestoneIndex: milestone.trim() === '' ? null : Number(milestone),
+              });
+            }, 'Could not save the point.')} />
+          {!point.done ? (
+            <Button label={busy === 'drop' ? 'Removing…' : 'Remove this point'} tone="plain" disabled={!!busy}
+              onPress={() => confirmDelete({
+                what: 'this checklist point',
+                detail: `“${point.text}” will be taken off this project's checklist.`,
+                onYes: () => send('drop', () => api.del(base), 'Could not remove the point.'),
+              })} />
+          ) : null}
+        </>
+      ) : null}
 
       {err}
     </FormSheet>
@@ -503,27 +613,6 @@ function TimelineForm({ send, busy, err, project, onClose }) {
             targetDates: dates.map((d) => d.trim() || null),
             confirmPartialDates: true,
           }), 'Could not save the timeline.')} />
-    </FormSheet>
-  );
-}
-
-function StageForm({ send, busy, err, project, onClose }) {
-  const stages = STAGES[project.division] || [];
-  const [stage, setStage] = useState(project.stage || stages[0] || '');
-  return (
-    <FormSheet title="Change the stage" onClose={onClose} height="58%">
-      <Select label="Stage" value={stage} onChange={setStage} options={stages.map((s) => ({ key: s, label: s }))} />
-      {err}
-      <Button label={busy ? 'Saving…' : 'Move it to this stage'} disabled={!!busy}
-        onPress={() => send('stage',
-          () => api.post(`/api/projects/${project.id}/stage`, {
-            stage,
-            /* The server stops on pending material or an unfinished
-               checklist and asks; from here the answer is yes, because
-               the person tapping it is the one who would be asked. */
-            confirmPendingMaterial: true,
-            confirmIncompleteChecklist: true,
-          }), 'Could not change the stage.')} />
     </FormSheet>
   );
 }
@@ -816,5 +905,7 @@ const styles = StyleSheet.create({
   checkText: { ...type.body, color: colour.text },
   checkDone: { color: colour.muted, textDecorationLine: 'line-through' },
   checkNote: { ...type.tiny, color: colour.muted, marginTop: 3 },
+  readOnly: { backgroundColor: colour.surface, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 2, marginTop: 4 },
+  sigShot: { height: 56, width: '100%', marginTop: 6, backgroundColor: colour.sunken, borderRadius: radius.sm },
   pointText: { ...type.body, color: colour.text, fontWeight: '600' },
 });

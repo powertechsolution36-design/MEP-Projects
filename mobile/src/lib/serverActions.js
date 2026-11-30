@@ -75,7 +75,6 @@ export const SERVER_ACTIONS = [
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/approve',       screen: 'ProjectsScreen',   does: 'Approve a checklist point' },
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/pm-sign',       screen: 'ProjectsScreen',   does: 'Counter-sign a point as PM' },
   { method: 'PATCH',  path: '/api/projects/:id/checklist/:i/milestone-link', screen: 'ProjectsScreen',  does: 'Link a point to a payment milestone' },
-  { method: 'POST',   path: '/api/projects/:id/stage',                      screen: 'ProjectsScreen',   does: 'Change the stage' },
   { method: 'POST',   path: '/api/projects/:id/engineers',                  screen: 'ProjectsScreen',   does: 'Assign the engineers' },
   { method: 'PATCH',  path: '/api/projects/:id/manager',                    screen: 'ProjectsScreen',   does: 'Assign the manager' },
   { method: 'PATCH',  path: '/api/projects/:id/name',                       screen: 'ProjectsScreen',   does: 'Rename the project' },
@@ -181,4 +180,12 @@ export const SERVER_ACTIONS = [
  * were once excused here -- creating a tenant, plan pricing, the AMC
  * letter wording -- so they are in the list above and this is empty.
  */
-export const NOT_ON_THE_PHONE = [];
+export const NOT_ON_THE_PHONE = [
+  /* The website took the Change Stage dialog away on 16 Nov 2026: the
+     checklist points ARE the stages, so the project moves itself to its
+     last stage and is marked Completed once every point is done and
+     approved (projectService.completeIfChecklistFinished). The endpoint
+     still exists; nothing on the website calls it, so nothing here does
+     either. */
+  { path: '/api/projects/:id/stage', why: 'The website has no Change Stage control; the checklist advances the stage by itself.' },
+];
