@@ -13,7 +13,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, confirmAction } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, textOf } from '../lib/format';
 
@@ -365,6 +365,14 @@ function NewPaymentForm({ onClose, onDone }) {
 }
 
 function EditPaymentForm({ payment, onClose, onDone }) {
+  /* The same control the website's Edit Payment Record carries. Received
+     is not a stored setting -- the server recomputes it from the money in
+     (paymentService.syncPayStatus) -- so choosing "Not received" takes the
+     part payments off, which is what actually moves the payment, and the
+     sales-order milestone behind it, back to Pending. */
+  const parts = payment.partPayments || [];
+  const [status, setStatus] = useState('Received');
+  const undoing = payment.status === 'Received' && status === 'Not received';
   const [projectOrReference, setRef] = useState(payment.projectOrReference || '');
   const [amount, setAmount] = useState(payment.amount !== undefined ? String(payment.amount) : '');
   const [personName, setPerson] = useState(payment.personName || '');
@@ -376,9 +384,17 @@ function EditPaymentForm({ payment, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  const save = async () => {
+  const send = async () => {
     setErr(''); setBusy(true);
     try {
+      /* The entries go first: while they stand, the server will not let the
+         amount be set below them. */
+      if (undoing) {
+        for (const part of parts) {
+          // eslint-disable-next-line no-await-in-loop
+          await api.del(`/api/payments/${payment.id}/part-payments/${part.id}`);
+        }
+      }
       await api.patch(`/api/payments/${payment.id}/milestone`, {
         projectOrReference: projectOrReference.trim(),
         amount: Number(amount) || 0,
@@ -394,6 +410,18 @@ function EditPaymentForm({ payment, onClose, onDone }) {
     finally { setBusy(false); }
   };
 
+  const save = () => {
+    if (!undoing) return send();
+    return confirmAction({
+      title: 'Mark this as not received?',
+      detail: `The ${parts.length} payment ${parts.length === 1 ? 'entry' : 'entries'} recorded against it, `
+        + `${rupees(paid(payment))} in all, will be removed. The payment goes back to Pending Payments, `
+        + 'and so does its sales order milestone.',
+      yes: 'Mark it not received',
+      onYes: send,
+    });
+  };
+
   return (
     <FormSheet title="Edit this payment" onClose={onClose}>
       <Field label="What it is for" value={projectOrReference} onChange={setRef} />
@@ -404,6 +432,21 @@ function EditPaymentForm({ payment, onClose, onDone }) {
       <Field label="Next call" value={nextCallDate} onChange={setNext} placeholder="YYYY-MM-DD" />
       <Field label="Notes" value={discussionNotes} onChange={setNotes} multiline />
       <Field label="Remark" value={remark} onChange={setRemark} multiline />
+
+      {payment.status === 'Received' ? (
+        <>
+          <Select label="Status" value={status} onChange={setStatus}
+            options={[{ key: 'Received', label: 'Received' }, { key: 'Not received', label: 'Not received' }]} />
+          {undoing ? (
+            <Banner
+              tone="danger"
+              text={`Saving removes the ${parts.length} ${parts.length === 1 ? 'entry' : 'entries'} recorded against this payment, `
+                + `${rupees(paid(payment))} in all, and puts it back on Pending Payments along with its sales order milestone.`}
+            />
+          ) : null}
+        </>
+      ) : null}
+
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Save the payment'} onPress={save} disabled={busy} />
     </FormSheet>
