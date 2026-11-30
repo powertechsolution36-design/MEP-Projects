@@ -185,8 +185,21 @@ function PaymentSheet({ payment, mayEdit, onClose, onChanged }) {
             <Button label="Record a part payment" onPress={() => setForm('part')} disabled={!!busy} />
             <Button label="Log a follow-up call" tone="plain" onPress={() => setForm('call')} disabled={!!busy} />
             <Button label="Edit this payment" tone="plain" onPress={() => setForm('edit')} disabled={!!busy} />
+            {/* Received is not a setting: the website shows it as a
+                read-only field because the server recomputes it from the
+                money in (paymentService.syncPayStatus). Taking the part
+                payment off puts the payment -- and the sales-order
+                milestone behind it -- straight back to Pending. */}
+            {p.status === 'Received' ? (
+              <Text style={styles.statusNote}>
+                Marked Received because the whole amount is in. If that was a mistake, remove the
+                part payment below and it goes back to Pending, along with its sales-order milestone.
+              </Text>
+            ) : null}
             {(p.partPayments || []).length ? (
-              <Button label="Edit or remove a part payment" tone="plain" onPress={() => setForm('parts')} disabled={!!busy} />
+              <Button
+                label={p.status === 'Received' ? 'Not received? Edit or remove a part payment' : 'Edit or remove a part payment'}
+                tone="plain" onPress={() => setForm('parts')} disabled={!!busy} />
             ) : null}
             {p.status === 'Lost' ? (
               <Button
@@ -484,6 +497,7 @@ function LostForm({ payment, onClose, onDone }) {
 }
 
 const styles = StyleSheet.create({
+  statusNote: { ...type.small, color: colour.muted, lineHeight: 19, paddingHorizontal: 2, paddingBottom: 2 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },

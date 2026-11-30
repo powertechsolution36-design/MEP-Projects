@@ -13,6 +13,7 @@ import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Pill, Chips, Empty, Banner, Button } from '../components/ui';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type } from '../theme';
 import { Select } from '../components/Picker';
@@ -153,6 +154,7 @@ const SECTIONS = [
 ];
 
 function ClientSheet({ client, onClose, onEdit, onDeleted }) {
+  const { role } = useAuth();
   const [err2, setErr2] = useState('');
   const [busy, setBusy] = useState(false);
   const [records, setRecords] = useState(null);
@@ -254,6 +256,10 @@ function ClientSheet({ client, onClose, onEdit, onDeleted }) {
           {err2 ? <View style={{ marginTop: 14 }}><Banner text={err2} tone="danger" /></View> : null}
           <View style={{ marginTop: 20, gap: 10 }}>
             <Button label="Edit this client" onPress={() => onEdit(c)} disabled={busy} />
+            {/* Only an admin throws a client away; everyone else edits but
+                cannot erase, which is the rule the website shows and the
+                server enforces. */}
+            {role !== 'admin' ? null : (
             <Button
               label={busy ? 'Deleting…' : 'Delete this client'}
               tone="plain"
@@ -269,6 +275,7 @@ function ClientSheet({ client, onClose, onEdit, onDeleted }) {
                 },
               })}
             />
+            )}
           </View>
         </ScrollView>
       </View>

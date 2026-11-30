@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
+import { useAuth } from '../auth/AuthContext';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete } from '../components/forms';
@@ -33,6 +34,9 @@ const MODES = {
 };
 
 export default function EnquiriesScreen({ route }) {
+  const { role } = useAuth();
+  /* The website offers New Enquiry to sales and admin only. */
+  const mayAdd = role === 'sales' || role === 'admin';
   const which = (route && route.params && route.params.key) || 'enquiries';
   const mode = MODES[which] || MODES.enquiries;
 
@@ -112,7 +116,7 @@ export default function EnquiriesScreen({ route }) {
           </Card>
         )}
         footer={
-          mode.key === 'enquiries' ? (
+          mode.key === 'enquiries' && mayAdd ? (
             <Pressable style={styles.fab} onPress={() => setAdding(true)}>
               <Text style={styles.fabText}>New enquiry</Text>
             </Pressable>
@@ -134,6 +138,11 @@ export default function EnquiriesScreen({ route }) {
 }
 
 function EnquirySheet({ enquiry, onClose, onChanged }) {
+  const { role } = useAuth();
+  /* The website offers the sales actions to sales and admin only, and
+     allocating a lead to admin alone (enquiryService ALLOCATE_ROLES). */
+  const canManage = role === 'sales' || role === 'admin';
+  const canAllocate = role === 'admin';
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [follow, setFollow] = useState(false);
@@ -202,14 +211,24 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
         actions={
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
-            <Button label="Log a follow-up" onPress={() => setFollow(true)} disabled={!!busy} />
-            <Button label="Edit this enquiry" tone="plain" onPress={() => setEditing(true)} disabled={!!busy} />
-            <Button label="Give it to a salesperson" tone="plain" onPress={() => setAssigning(true)} disabled={!!busy} />
-            {e.status === 'Open' ? (
+            {canManage ? (
+              <>
+                <Button label="Log a follow-up" onPress={() => setFollow(true)} disabled={!!busy} />
+                <Button label="Edit this enquiry" tone="plain" onPress={() => setEditing(true)} disabled={!!busy} />
+              </>
+            ) : null}
+            {canAllocate ? (
+              <Button label="Give it to a salesperson" tone="plain" onPress={() => setAssigning(true)} disabled={!!busy} />
+            ) : null}
+            {!canManage ? (
+              <Text style={styles.readOnlyNote}>This login can read enquiries; sales and admin work on them.</Text>
+            ) : null}
+            {canManage && e.status === 'Open' ? (
               <Button label="Mark as lost" tone="plain" onPress={() => setLosing(true)} disabled={!!busy} />
-            ) : e.status === 'Lost' ? (
+            ) : canManage && e.status === 'Lost' ? (
               <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen it'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
             ) : null}
+            {canManage ? (
             <Button
               label={busy === 'del' ? 'Deleting…' : 'Delete this enquiry'}
               tone="plain" disabled={!!busy}
@@ -224,6 +243,7 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
                 },
               })}
             />
+            ) : null}
           </>
         }
       />
@@ -394,6 +414,7 @@ function SalesForm({ enquiry, onClose, onDone }) {
 }
 
 const styles = StyleSheet.create({
+  readOnlyNote: { ...type.small, color: colour.muted, paddingHorizontal: 4, paddingTop: 4 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },
