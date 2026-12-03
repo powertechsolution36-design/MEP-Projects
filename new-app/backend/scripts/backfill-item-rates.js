@@ -93,7 +93,12 @@ function planFromQuotations(quotations) {
       customerName: q.customerName || '',
       usedAt: q.date || q.createdAt || new Date(),
     };
-    const lines = [...(q.equipmentItems || []), ...(q.accessoriesItems || [])];
+    /* Which half of the document a line sits in is what makes it Equipment
+       or Accessories -- the quotation keeps them in two separate arrays. */
+    const lines = [
+      ...(q.equipmentItems || []).map((l) => ({ ...l, section: 'Equipment' })),
+      ...(q.accessoriesItems || []).map((l) => ({ ...l, section: 'Accessories' })),
+    ];
     const seen = new Set();
     for (const line of lines) {
       const name = String(line.description || '').trim();
@@ -111,9 +116,13 @@ function planFromQuotations(quotations) {
       if (!rate) continue;
 
       const k = key(companyId, division, normalized);
-      const held = plan.get(k) || { companyId, division, normalized, name, unit: '', rates: [] };
+      const held = plan.get(k)
+        || { companyId, division, normalized, name, unit: '', defaultSection: '', rates: [] };
       held.rates = foldRate(held.rates, rate);
       if (rate.unit) held.unit = rate.unit;
+      /* Oldest first, so the latest quotation has the last word on which
+         section an item belongs to. */
+      if (line.section) held.defaultSection = line.section;
       plan.set(k, held);
     }
   }
@@ -132,29 +141,20 @@ function keepUnaccounted(existingRates, planned) {
   return [...planned, ...extra];
 }
 
-async function main() {
-  // Reads backend/.env only to find the database. Nothing from it is printed.
-  loadEnvFile();
-  const { mongoUri, dbName } = getConfig();
-  if (!mongoUri) {
-    console.error('MONGODB_URI is not set, and backend/.env does not supply it.');
-    console.error('Run this from the backend directory of the installed application.');
-    process.exit(1);
-  }
-
-  await mongoose.connect(mongoUri, { dbName });
-  // Writing to the wrong database is the one mistake that cannot be undone.
-  // The connection string itself is never printed.
-  console.log(`Database: ${mongoose.connection.name}`);
-  console.log(APPLY ? 'Mode:     APPLY — the item library will be written\n'
-    : 'Mode:     dry run — nothing will be written\n');
-
-  const quotations = mongoose.connection.db.collection('quotations');
-  const itemnames = mongoose.connection.db.collection('itemnames');
+/**
+ * The whole job, against two collection-like objects.
+ *
+ * Split out from main() so it can be run for real in a test: anything with
+ * find().toArray(), insertOne() and updateOne() will do, which is how the
+ * write path is exercised without a database to hand.
+ */
+async function runBackfill({ quotations, itemnames, apply, log, newId }) {
+  const say = log || (() => {});
+  const makeId = newId || ((v) => new mongoose.Types.ObjectId(v));
 
   const allQuotations = await quotations.find({}).toArray();
   const allItems = await itemnames.find({}).toArray();
-  console.log(`Read ${allQuotations.length} quotation(s) and ${allItems.length} item(s).\n`);
+  say(`Read ${allQuotations.length} quotation(s) and ${allItems.length} item(s).\n`);
 
   const plan = planFromQuotations(allQuotations);
   const byKey = new Map(
@@ -182,15 +182,15 @@ async function main() {
       + `${money(patch.lastSupplyRate)} + ${money(patch.lastInstallationRate)}`;
 
     if (!existing) {
-      lines.push(`  ${APPLY ? '+>' : ' +'} ${summary}  (the item itself was missing — created)`);
-      if (APPLY) {
+      lines.push(`  ${apply ? '+>' : ' +'} ${summary}  (the item itself was missing — created)`);
+      if (apply) {
         // eslint-disable-next-line no-await-in-loop
         await itemnames.insertOne({
-          companyId: new mongoose.Types.ObjectId(want.companyId),
+          companyId: makeId(want.companyId),
           division: want.division,
           name: want.name,
           normalizedName: want.normalized,
-          defaultSection: '',
+          defaultSection: want.defaultSection || '',
           unit: want.unit || '',
           usageCount: rates.reduce((s, r) => s + (Number(r.count) || 1), 0),
           lastUsedAt: newest ? newest.usedAt : new Date(),
@@ -203,15 +203,22 @@ async function main() {
       continue;
     }
 
-    if (before === rates.length && before > 0
+    /*
+     * Already right: the same number of amounts and the same newest one.
+     * The section is also filled in where the item never had one, which is
+     * why that is checked here too.
+     */
+    const sectionOk = !want.defaultSection || existing.defaultSection;
+    if (before === rates.length && before > 0 && sectionOk
       && (existing.lastSupplyRate || 0) === patch.lastSupplyRate
       && (existing.lastInstallationRate || 0) === patch.lastInstallationRate) {
       unchanged += 1;
       continue;
     }
+    if (want.defaultSection && !existing.defaultSection) patch.defaultSection = want.defaultSection;
 
-    lines.push(`  ${APPLY ? '->' : '  '} ${summary}  (had ${before})`);
-    if (APPLY) {
+    lines.push(`  ${apply ? '->' : '  '} ${summary}  (had ${before})`);
+    if (apply) {
       // eslint-disable-next-line no-await-in-loop
       await itemnames.updateOne({ _id: existing._id }, { $set: patch });
     }
@@ -223,27 +230,54 @@ async function main() {
   ));
 
   if (lines.length) {
-    console.log(APPLY ? 'Written:' : 'Would write:');
-    lines.forEach((l) => console.log(l));
-    console.log('');
+    say(apply ? 'Written:' : 'Would write:');
+    lines.forEach((l) => say(l));
+    say('');
   }
 
-  console.log(`${APPLY ? 'Filled' : 'Would fill'} ${written} item(s) with their amounts.`);
-  if (created) console.log(`${APPLY ? 'Created' : 'Would create'} ${created} item(s) named on a quotation but missing from the library.`);
-  if (unchanged) console.log(`${unchanged} item(s) already correct — left alone.`);
+  say(`${apply ? 'Filled' : 'Would fill'} ${written} item(s) with their amounts.`);
+  if (created) say(`${apply ? 'Created' : 'Would create'} ${created} item(s) named on a quotation but missing from the library.`);
+  if (unchanged) say(`${unchanged} item(s) already correct — left alone.`);
   if (untouched.length) {
-    console.log(`${untouched.length} item(s) appear on no quotation, so there is no amount to give them:`);
-    console.log(`  ${untouched.slice(0, 25).map((i) => i.name).join(', ')}${untouched.length > 25 ? ', …' : ''}`);
+    say(`${untouched.length} item(s) appear on no quotation, so there is no amount to give them:`);
+    say(`  ${untouched.slice(0, 25).map((i) => i.name).join(', ')}${untouched.length > 25 ? ', …' : ''}`);
   }
-  if (!APPLY && (written || created)) {
-    console.log('\nNothing was written. Run it again with --apply to write.');
+  if (!apply && (written || created)) {
+    say('\nNothing was written. Run it again with --apply to write.');
   }
+
+  return { written, created, unchanged, untouched: untouched.length };
+}
+
+async function main() {
+  // Reads backend/.env only to find the database. Nothing from it is printed.
+  loadEnvFile();
+  const { mongoUri, dbName } = getConfig();
+  if (!mongoUri) {
+    console.error('MONGODB_URI is not set, and backend/.env does not supply it.');
+    console.error('Run this from the backend directory of the installed application.');
+    process.exit(1);
+  }
+
+  await mongoose.connect(mongoUri, { dbName });
+  // Writing to the wrong database is the one mistake that cannot be undone.
+  // The connection string itself is never printed.
+  console.log(`Database: ${mongoose.connection.name}`);
+  console.log(APPLY ? 'Mode:     APPLY — the item library will be written\n'
+    : 'Mode:     dry run — nothing will be written\n');
+
+  const { written, created } = await runBackfill({
+    quotations: mongoose.connection.db.collection('quotations'),
+    itemnames: mongoose.connection.db.collection('itemnames'),
+    apply: APPLY,
+    log: (l) => console.log(l),
+  });
 
   await mongoose.disconnect();
   process.exit(APPLY || !(written || created) ? 0 : 2);
 }
 
-module.exports = { planFromQuotations, keepUnaccounted };
+module.exports = { planFromQuotations, keepUnaccounted, runBackfill };
 
 /*
  * Run only when this file IS the command. Required as a module — which is

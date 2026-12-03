@@ -1055,6 +1055,7 @@ const itemNameRepo = {
           lastSupplyRate: fields.lastSupplyRate,
           lastInstallationRate: fields.lastInstallationRate,
           ...(fields.unit ? { unit: fields.unit } : {}),
+          ...(fields.defaultSection ? { defaultSection: fields.defaultSection } : {}),
         },
       },
       { new: true }

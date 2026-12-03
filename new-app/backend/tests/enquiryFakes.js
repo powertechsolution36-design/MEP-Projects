@@ -1009,6 +1009,7 @@ function createEnquiryFakeStore(seed = {}) {
       doc.lastSupplyRate = fields.lastSupplyRate;
       doc.lastInstallationRate = fields.lastInstallationRate;
       if (fields.unit) doc.unit = fields.unit;
+      if (fields.defaultSection) doc.defaultSection = fields.defaultSection;
       return cloneDeep(doc);
     },
     async create(data) {

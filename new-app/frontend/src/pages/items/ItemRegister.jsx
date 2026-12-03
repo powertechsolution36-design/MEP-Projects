@@ -53,6 +53,25 @@ export default function ItemRegister() {
 
   const priced = rows.filter((i) => (i.rates || []).length > 0);
 
+  /*
+   * Owner request (3 Dec 2026): "arrange the item properly by Equipment and
+   * Accessories." A quotation keeps its two halves apart and so does this —
+   * an item sits under the half it was last written in. Anything the
+   * library holds from before that was recorded goes last, under its own
+   * heading, rather than being guessed into one of the two.
+   */
+  const GROUPS = [
+    { key: 'Equipment', title: 'Equipment' },
+    { key: 'Accessories', title: 'Accessories' },
+    { key: '', title: 'Not yet placed' },
+  ];
+  const grouped = GROUPS
+    .map((g) => ({
+      ...g,
+      items: rows.filter((i) => (i.defaultSection || '') === g.key),
+    }))
+    .filter((g) => g.items.length > 0);
+
   return (
     <div className="enq-page">
       <div className="enq-header">
@@ -100,7 +119,16 @@ export default function ItemRegister() {
         </div>
       )}
 
-      {rows.map((item) => {
+      {grouped.map((group) => (
+        <div key={group.key || 'unplaced'}>
+          <h3 style={{ margin: '18px 0 2px' }}>
+            {group.title}
+            <span className="muted" style={{ fontWeight: 400, fontSize: 13, marginLeft: 8 }}>
+              {group.items.length} item{group.items.length === 1 ? '' : 's'}
+              {group.key === '' ? ' · written before the section was recorded' : ''}
+            </span>
+          </h3>
+          {group.items.map((item) => {
         const rates = item.rates || [];
         const open = openId === item.id;
         return (
@@ -117,7 +145,6 @@ export default function ItemRegister() {
                 <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>
                   {[
                     item.unit || null,
-                    item.defaultSection || null,
                     `used ${item.usageCount || 0}×`,
                     item.lastUsedAt ? `last ${fmtDate(item.lastUsedAt)}` : null,
                   ].filter(Boolean).join(' · ')}
@@ -125,7 +152,9 @@ export default function ItemRegister() {
               </div>
               <div style={{ textAlign: 'right' }}>
                 {rates.length === 0 ? (
-                  <span className="muted" style={{ fontSize: 13 }}>No amount recorded</span>
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    No amount recorded yet
+                  </span>
                 ) : (
                   <>
                     <strong>{money((item.lastSupplyRate || 0) + (item.lastInstallationRate || 0))}</strong>
@@ -173,9 +202,13 @@ export default function ItemRegister() {
                               {u.quotationId ? (
                                 <button
                                   type="button"
-                                  className="link-btn"
                                   onClick={() => navigate(`/quotations/${u.quotationId}`)}
                                   title={u.customerName || ''}
+                                  style={{
+                                    background: 'none', border: 0, padding: 0,
+                                    color: '#1457b8', cursor: 'pointer',
+                                    textDecoration: 'underline', font: 'inherit',
+                                  }}
                                 >
                                   {u.quotationNumber || 'Quotation'}
                                 </button>
@@ -191,7 +224,9 @@ export default function ItemRegister() {
             )}
           </div>
         );
-      })}
+          })}
+        </div>
+      ))}
     </div>
   );
 }

@@ -106,6 +106,11 @@ async function upsertItemName(companyId, division, name, extraFields, deps, sour
       lastSupplyRate: rate.supplyRate,
       lastInstallationRate: rate.installationRate,
       unit: rate.unit || existing.unit || '',
+      /* Owner request (3 Dec 2026): the Items register is arranged by
+         Equipment and Accessories, so which half of the document the item
+         was last written in has to stay current -- it was only ever set
+         when the item was first created. */
+      defaultSection: (extraFields && extraFields.defaultSection) || existing.defaultSection || '',
     });
   }
 
