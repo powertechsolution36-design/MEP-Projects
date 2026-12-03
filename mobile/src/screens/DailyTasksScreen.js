@@ -6,7 +6,7 @@
  * and approves. The server decides which, so the screen shows the
  * approve button only on what it is actually allowed to approve.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -15,13 +15,13 @@ import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field } from '../components/forms';
 import { colour, radius, type } from '../theme';
-import { when, due, isOverdue, textOf } from '../lib/format';
+import { when, due, isOverdue, toneFor, textOf } from '../lib/format';
 
 const TONE = { Assigned: 'brand', AwaitingReview: 'warn', Approved: 'ok' };
 const LABEL = { Assigned: 'To do', AwaitingReview: 'Waiting for review', Approved: 'Approved' };
 const CAN_ASSIGN = ['admin', 'super', 'hvac_pm', 'solar_pm', 'mep_pm', 'service_mgr'];
 
-export default function DailyTasksScreen() {
+export default function DailyTasksScreen({ navigation }) {
   const { role } = useAuth();
   const canAssign = CAN_ASSIGN.includes(role);
 
@@ -35,30 +35,65 @@ export default function DailyTasksScreen() {
     return (r && (r.tasks || r.rows)) || [];
   });
 
-  const all = state.data || [];
+  /*
+   * Owner request (3 Dec 2026): "what is assigned to each engineer are
+   * their daily task -- the service calls and anything assigned to them
+   * all fall under their daily tasks." So the calls this login has been
+   * sent to sit in this list too, beside the tasks handed out by hand.
+   * GET /api/service-calls/mine answers for whoever is asking, whatever
+   * their role, so a Manager sent to a call sees it here as well.
+   */
+  const mineCalls = useRecords('dailytasks-calls', async () => {
+    const r = await api.get('/api/service-calls/mine');
+    return (r && (r.serviceCalls || r.rows)) || [];
+  });
+
+  const all = useMemo(() => {
+    const tasks = (state.data || []).map((t) => ({ ...t, kind: 'task' }));
+    const calls = (mineCalls.data || []).map((c) => ({
+      ...c,
+      kind: 'call',
+      id: `call-${c.id}`,
+      callId: c.id,
+      title: c.customer || 'Service call',
+      taskDate: c.appointmentDate || c.registeredDate,
+    }));
+    return [...tasks, ...calls];
+  }, [state.data, mineCalls.data]);
 
   const tabs = useMemo(() => {
     const c = {};
-    for (const t of all) c[t.status] = (c[t.status] || 0) + 1;
+    for (const t of all) if (t.kind === 'task') c[t.status] = (c[t.status] || 0) + 1;
+    const calls = all.filter((t) => t.kind === 'call').length;
     return [
       { key: '', label: 'All', count: all.length },
       ...['Assigned', 'AwaitingReview', 'Approved']
         .filter((s) => c[s])
         .map((s) => ({ key: s, label: LABEL[s], count: c[s] })),
+      ...(calls ? [{ key: 'call', label: 'Service calls', count: calls }] : []),
     ];
   }, [all]);
 
   const rows = useMemo(() => {
     let list = all;
-    if (status) list = list.filter((t) => t.status === status);
+    if (status === 'call') list = list.filter((t) => t.kind === 'call');
+    else if (status) list = list.filter((t) => t.kind === 'task' && t.status === status);
     const s = q.trim().toLowerCase();
     if (s) {
       list = list.filter((t) =>
         String(t.title || '').toLowerCase().includes(s) ||
+        String(t.site || '').toLowerCase().includes(s) ||
         String(t.assigneeName || '').toLowerCase().includes(s));
     }
     return [...list].sort((a, b) => new Date(b.taskDate || 0) - new Date(a.taskDate || 0));
   }, [all, status, q]);
+
+  const openCall = (t) => {
+    if (!navigation) return;
+    navigation.navigate('Screen', {
+      key: 'myservice', label: 'My Service Jobs', openId: String(t.callId),
+    });
+  };
 
   return (
     <>
@@ -69,16 +104,32 @@ export default function DailyTasksScreen() {
         keyOf={(t) => String(t.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search task or person' }}
         filters={<Chips options={tabs} value={status} onChange={setStatus} />}
-        emptyNote="Work handed out for a particular day shows here."
+        emptyNote="Work handed out for a particular day, and the service calls you have been sent to, show here."
         renderItem={({ item: t }) => (
-          <Card style={styles.row} onPress={() => setOpen(t)}>
+          <Card
+            style={styles.row}
+            onPress={() => (t.kind === 'call' ? openCall(t) : setOpen(t))}
+          >
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={styles.name} numberOfLines={2}>{t.title || 'Task'}</Text>
               <Text style={styles.note} numberOfLines={1}>
-                {textOf(t.assigneeName, t.assignedByName ? `from ${t.assignedByName}` : null)}
+                {t.kind === 'call'
+                  ? textOf(
+                      t.complaintNumber ? `PSC-${t.complaintNumber}` : null,
+                      t.site,
+                      t.complaintDescription
+                    )
+                  : textOf(t.assigneeName, t.assignedByName ? `from ${t.assignedByName}` : null)}
               </Text>
               <View style={styles.pills}>
-                <Pill label={LABEL[t.status] || t.status} tone={TONE[t.status] || 'muted'} />
+                {t.kind === 'call' ? (
+                  <>
+                    <Pill label="Service call" tone="brand" />
+                    <Pill label={t.status || 'Registered'} tone={toneFor(t.status)} />
+                  </>
+                ) : (
+                  <Pill label={LABEL[t.status] || t.status} tone={TONE[t.status] || 'muted'} />
+                )}
                 <Pill
                   label={when(t.taskDate)}
                   tone={t.status !== 'Approved' && isOverdue(t.taskDate) ? 'danger' : 'muted'}

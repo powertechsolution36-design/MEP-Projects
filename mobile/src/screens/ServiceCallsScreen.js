@@ -44,7 +44,8 @@ function defaultServiceType(call) {
 export default function ServiceCallsScreen({ route }) {
   const { role } = useAuth();
   const mayManage = can(role, 'service.manage');
-  const mine = ((route && route.params && route.params.key) || 'service') === 'myservice';
+  const params = (route && route.params) || {};
+  const mine = (params.key || 'service') === 'myservice';
 
   const [q, setQ] = useState('');
   const [status, setStatus] = useState(mine ? '' : '');
@@ -57,6 +58,17 @@ export default function ServiceCallsScreen({ route }) {
   }, [mine]);
 
   const all = state.data || [];
+
+  /* Arriving from Daily Tasks, which lists a person's service calls
+     alongside everything else they have been given: open that one call. */
+  const [consumed, setConsumed] = useState(false);
+  useEffect(() => {
+    if (consumed || !params.openId) return;
+    const hit = all.find((c) => String(c.id) === String(params.openId));
+    if (!hit) return;
+    setConsumed(true);
+    setOpen(hit);
+  }, [params.openId, all, consumed]);
 
   const tabs = useMemo(() => {
     const c = {};
@@ -213,6 +225,7 @@ function useReportsToSend(enabled) {
 }
 
 function CallSheet({ call, onClose, onChanged }) {
+  const { user, role } = useAuth();
   const [form, setForm] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -221,11 +234,28 @@ function CallSheet({ call, onClose, onChanged }) {
   const x = call;
   const r = x.report || {};
 
+  /* The website's own gates (ServiceCallDetail lines 204-206, and the
+     server beside them). An engineer works the call he was sent to; he
+     does not hand it to somebody else, change the client's details or
+     delete it -- the server refuses all three, so offering them was
+     only ever a button that produced an error. */
+  const mayManage = can(role, 'service.manage');
+  const isAssignedEngineer = Boolean(
+    x.engineerId && user && String(x.engineerId) === String(user.id)
+  );
+  const mayWorkOnIt = mayManage || isAssignedEngineer;
+  const mayDelete = role === 'admin';
+
   const openReport = async () => {
     setErr(''); setBusy(true);
     try {
       const res = await api.get(`/api/service-calls/${x.id}/report-link`);
-      const link = res && (res.url || res.link);
+      /* The server hands back a one-off token; the report itself lives at
+         the public address, as the website builds it. */
+      const token = res && (res.reportToken || res.token);
+      const link = token
+        ? `${baseUrl}/api/public/service-reports/${token}`
+        : (res && (res.url || res.link));
       if (!link) throw new Error('The server did not return a link.');
       await Linking.openURL(link.startsWith('http') ? link : baseUrl + link);
     } catch (e) { setErr((e && e.message) || 'Could not open the report.'); }
@@ -282,14 +312,20 @@ function CallSheet({ call, onClose, onChanged }) {
             {err ? <Banner text={err} tone="danger" /> : null}
             {x.status !== 'Completed' ? (
               <>
-                <Button label="Complete this call" onPress={() => setForm('complete')} />
-                <Button label="Assign the engineer" tone="plain" onPress={() => setForm('assign')} />
+                {mayWorkOnIt ? (
+                  <Button label="Complete this call" onPress={() => setForm('complete')} />
+                ) : null}
+                {mayManage ? (
+                  <Button label="Assign the engineer" tone="plain" onPress={() => setForm('assign')} />
+                ) : null}
               </>
             ) : (
               <>
                 <Button label={busy ? 'Opening…' : 'Open the service report'} onPress={openReport} disabled={busy} />
-                <Button label="Correct the report" tone="plain" onPress={() => setForm('report')} />
-                {x.reportSendStatus !== 'Sent' ? (
+                {mayWorkOnIt ? (
+                  <Button label="Correct the report" tone="plain" onPress={() => setForm('report')} />
+                ) : null}
+                {mayManage && x.reportSendStatus !== 'Sent' ? (
                   <Button
                     label={busy ? 'Saving…' : 'Mark the report sent'}
                     tone="plain"
@@ -304,10 +340,13 @@ function CallSheet({ call, onClose, onChanged }) {
                 ) : null}
               </>
             )}
-            <Button label="Correct the customer details" tone="plain" onPress={() => setForm('client')} />
+            {mayManage ? (
+              <Button label="Correct the customer details" tone="plain" onPress={() => setForm('client')} />
+            ) : null}
             {x.phone ? (
               <Button label={`Call ${x.phone}`} tone="plain" onPress={() => Linking.openURL(`tel:${x.phone}`)} />
             ) : null}
+            {mayDelete ? (
             <Button
               label={busy ? 'Deleting…' : 'Delete this call'}
               tone="plain"
@@ -323,6 +362,7 @@ function CallSheet({ call, onClose, onChanged }) {
                 },
               })}
             />
+            ) : null}
           </>
         }
       />
