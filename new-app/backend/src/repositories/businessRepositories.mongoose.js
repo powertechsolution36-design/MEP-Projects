@@ -1109,6 +1109,12 @@ const itemNameRepo = {
   async delete(companyId, id) {
     await ItemName.deleteOne({ _id: id, companyId });
   },
+  /* Owner request (3 Dec 2026): an item can be corrected by hand — its
+     name, its unit, or which section it belongs to. */
+  async updateFields(companyId, id, patch) {
+    const doc = await ItemName.findOneAndUpdate({ _id: id, companyId }, { $set: patch }, { new: true }).lean();
+    return toPlainLean(doc);
+  },
 };
 
 // ── Stage 7: Quotation ──

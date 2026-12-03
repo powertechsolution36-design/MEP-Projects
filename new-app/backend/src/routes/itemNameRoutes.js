@@ -5,7 +5,7 @@ const { sendError } = require('../errors');
 const { createAuthMiddleware } = require('../middleware/authMiddleware');
 const { requireCompanyContext } = require('../middleware/tenantGuard');
 const {
-  autocomplete, listItems, itemRegister, deleteItemName,
+  autocomplete, listItems, itemRegister, updateItemName, deleteItemName,
 } = require('../services/itemNameService');
 
 function createItemNameRouter(deps) {
@@ -52,6 +52,23 @@ function createItemNameRouter(deps) {
       if (!division) return res.status(400).json({ error: 'division query param is required.' });
       const items = await itemRegister(req.auth.companyId, division, deps);
       return res.json({ items });
+    } catch (err) {
+      return sendError(res, err, 'itemNameRoutes');
+    }
+  });
+
+  /*
+   * Correct an item by hand (owner request, 3 Dec 2026). The same gate as
+   * deleting: the library is shared by everybody who writes a quotation,
+   * so renaming or moving a row is admin's.
+   */
+  router.patch('/:itemId', async (req, res) => {
+    try {
+      if (!['super', 'admin'].includes(req.auth.role)) {
+        return res.status(403).json({ error: 'Only admin can edit item names.' });
+      }
+      const item = await updateItemName(req.auth.companyId, req.params.itemId, req.body || {}, deps);
+      return res.json({ item });
     } catch (err) {
       return sendError(res, err, 'itemNameRoutes');
     }

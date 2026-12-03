@@ -200,6 +200,62 @@ async function itemRegister(companyId, division, deps) {
 }
 
 /**
+ * Correct an item by hand (owner request, 3 Dec 2026: "give edit and
+ * delete to each item").
+ *
+ * Only the three things a person can be wrong about are editable: the
+ * name as it reads, the unit it is quoted in, and which section it
+ * belongs to. The AMOUNTS are not editable here — they are a record of
+ * what was actually quoted, and the quotations are where that is changed.
+ *
+ * Renaming keeps the library's one rule: one name per company per
+ * division. A rename onto a name already in use is refused, naming it,
+ * rather than quietly leaving two rows the autocomplete would offer side
+ * by side.
+ */
+async function updateItemName(companyId, itemId, fields, deps) {
+  const item = await deps.itemNameRepo.findById(companyId, itemId);
+  if (!item) throw new ServiceError('Item name not found.', 'NOT_FOUND', 404);
+
+  const patch = {};
+
+  if (fields.name !== undefined) {
+    const name = String(fields.name || '').trim();
+    if (!name) throw new ServiceError('An item needs a name.', 'VALIDATION', 400);
+    const normalizedName = normalizeName(name);
+    if (normalizedName !== item.normalizedName) {
+      const clash = await deps.itemNameRepo.findByNormalized(companyId, item.division, normalizedName);
+      if (clash && String(clash.id) !== String(item.id)) {
+        throw new ServiceError(
+          `"${clash.name}" is already in the ${item.division} list. Two items cannot share a name.`,
+          'DUPLICATE_NAME',
+          409
+        );
+      }
+    }
+    patch.name = name;
+    patch.normalizedName = normalizedName;
+  }
+
+  if (fields.unit !== undefined) patch.unit = String(fields.unit || '').trim();
+
+  if (fields.defaultSection !== undefined) {
+    const section = String(fields.defaultSection || '').trim();
+    if (!['Equipment', 'Accessories', ''].includes(section)) {
+      throw new ServiceError(
+        'An item sits under Equipment or Accessories, or neither.',
+        'VALIDATION',
+        400
+      );
+    }
+    patch.defaultSection = section;
+  }
+
+  if (!Object.keys(patch).length) return item;
+  return deps.itemNameRepo.updateFields(companyId, itemId, patch);
+}
+
+/**
  * Delete an item name (admin only).
  */
 async function deleteItemName(companyId, itemId, deps) {
@@ -216,6 +272,7 @@ module.exports = {
   autocomplete,
   listItems,
   itemRegister,
+  updateItemName,
   deleteItemName,
   foldRate,
   rateOf,

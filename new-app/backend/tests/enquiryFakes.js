@@ -1047,6 +1047,13 @@ function createEnquiryFakeStore(seed = {}) {
     async delete(companyId, id) {
       state.itemNames = state.itemNames.filter((i) => !(matchesId(i, id) && sameCompany(i, companyId)));
     },
+    /* Owner request (3 Dec 2026): an item can be corrected by hand. */
+    async updateFields(companyId, id, patch) {
+      const doc = state.itemNames.find((i) => matchesId(i, id) && sameCompany(i, companyId));
+      if (!doc) return null;
+      Object.assign(doc, patch);
+      return cloneDeep(doc);
+    },
   };
 
   const quotationRepo = {
