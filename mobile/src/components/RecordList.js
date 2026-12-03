@@ -142,7 +142,7 @@ export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, act
               <View style={styles.block}>
                 {b.rows && b.rows.length
                   ? b.rows.filter(Boolean).map((r, j) => (
-                      <Row key={j} label={r.label} value={r.value} strong={r.strong} />
+                      <Row key={j} label={r.label} value={r.value} strong={r.strong} onPress={r.onPress} />
                     ))
                   : <Text style={styles.none}>{b.empty || 'Nothing recorded.'}</Text>}
               </View>

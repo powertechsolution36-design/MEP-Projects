@@ -7,7 +7,7 @@
  * (it simply does not send the figures), so this screen shows whatever
  * it is given rather than deciding for itself who may see what.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
@@ -21,12 +21,22 @@ import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '.
 
 export default function SalesOrdersScreen({ route }) {
   const { role } = useAuth();
-  const closing = ((route && route.params && route.params.key) || 'sos') === 'soclosing';
+  const params = (route && route.params) || {};
+  const closing = (params.key || 'sos') === 'soclosing';
 
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
   const [form, setForm] = useState(null);
+
+  /* Arriving from a lead (Enquiries -> Create sales order): the order is
+     raised against it, which is what marks the lead Won when it saves. */
+  const [consumed, setConsumed] = useState(false);
+  useEffect(() => {
+    if (consumed || !params.newForEnquiry) return;
+    setConsumed(true);
+    setForm({ mode: 'new', enquiryId: String(params.newForEnquiry) });
+  }, [params.newForEnquiry, consumed]);
 
   const state = useRecords(closing ? 'so-closing' : 'so-all', async () => {
     const r = await api.get(closing ? '/api/sales-orders/closing' : '/api/sales-orders');
@@ -98,6 +108,7 @@ export default function SalesOrdersScreen({ route }) {
         <OrderForm
           mode={form.mode}
           order={form.order}
+          enquiryId={form.enquiryId}
           onClose={() => setForm(null)}
           onDone={() => { setForm(null); state.reload(true); }}
         />
@@ -249,7 +260,7 @@ function RaiseForm({ order, onClose, onDone }) {
   );
 }
 
-function OrderForm({ mode, order, onClose, onDone }) {
+function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
   const { role } = useAuth();
   const o = order || {};
   /* Only admin and sales may list Managers; for anyone else the call
@@ -283,6 +294,26 @@ function OrderForm({ mode, order, onClose, onDone }) {
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [fromLead, setFromLead] = useState('');
+
+  /* Raised from a lead: fill what the lead knows, exactly as the website's
+     SalesOrderCreate does with ?enquiryId=. */
+  useEffect(() => {
+    if (mode !== 'new' || !enquiryId) return;
+    let alive = true;
+    api.get(`/api/enquiries/${enquiryId}`)
+      .then((d) => {
+        const e = d && d.enquiry;
+        if (!alive || !e) return;
+        setFromLead(e.name || '');
+        if (e.segment && e.segment !== 'AMC') setDivision(e.segment);
+        setName((p) => p || e.name || '');
+        setSite((p) => p || e.siteAddress || '');
+        setTotal((p) => p || (e.estimatedValue ? String(e.estimatedValue) : ''));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [mode, enquiryId]);
 
   const save = async () => {
     if (!projectName.trim()) return setErr('Give the order a project name.');
@@ -304,6 +335,8 @@ function OrderForm({ mode, order, onClose, onDone }) {
         .filter((m) => (m.description || '').trim())
         .map((m) => ({ description: m.description.trim(), amount: Number(m.amount) || 0 })),
     };
+    /* The lead this order came from, so the server can mark it Won. */
+    if (mode === 'new' && enquiryId) body.enquiryId = enquiryId;
     try {
       if (mode === 'new') await api.post('/api/sales-orders', body);
       else await api.patch(`/api/sales-orders/${o.id}`, body);
@@ -314,6 +347,11 @@ function OrderForm({ mode, order, onClose, onDone }) {
 
   return (
     <FormSheet title={mode === 'new' ? 'New sales order' : 'Edit the order'} onClose={onClose}>
+      {fromLead ? (
+        <Text style={styles.leadNote}>
+          Against the lead “{fromLead}”. Saving this marks it Won.
+        </Text>
+      ) : null}
       <Field label="Project name" value={projectName} onChange={setName} />
       <Select label="Division" value={division} onChange={setDivision} options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
       <Field label="Site address" value={siteAddress} onChange={setSite} multiline />
@@ -351,6 +389,7 @@ function OrderForm({ mode, order, onClose, onDone }) {
 }
 
 const styles = StyleSheet.create({
+  leadNote: { ...type.small, color: colour.muted, lineHeight: 19 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },

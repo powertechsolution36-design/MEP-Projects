@@ -144,17 +144,22 @@ export function Button({ label, onPress, tone = 'brand', disabled }) {
 }
 
 /** label / value line, the shape most detail panes are made of. */
-export function Row({ label, value, strong }) {
+export function Row({ label, value, strong, onPress }) {
+  /* A row that opens something -- a quotation on a lead, say -- is a
+     Pressable with a chevron, so it reads as a way in rather than a fact. */
+  const Box = onPress ? Pressable : View;
   return (
-    <View style={styles.row}>
+    <Box onPress={onPress} style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={[styles.rowValue, strong && { fontWeight: '700' }]} numberOfLines={2}>{value}</Text>
-    </View>
+      {onPress ? <Text style={styles.rowGo}>›</Text> : null}
+    </Box>
   );
 }
 
 const styles = StyleSheet.create({
   card: { backgroundColor: colour.surface, borderRadius: radius.md, padding: 14 },
+  rowGo: { ...type.body, color: colour.muted, marginLeft: 6 },
   pressed: { opacity: 0.72 },
 
   pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: radius.pill, alignSelf: 'flex-start' },

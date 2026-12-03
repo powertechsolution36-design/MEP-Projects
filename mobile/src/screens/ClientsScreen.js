@@ -36,7 +36,7 @@ function titleOf(c) {
   return c.companyName || c.clientName || 'Client';
 }
 
-export default function ClientsScreen() {
+export default function ClientsScreen({ navigation }) {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [open, setOpen] = useState(null);
@@ -121,6 +121,7 @@ export default function ClientsScreen() {
       {open ? (
         <ClientSheet
           client={open}
+          navigation={navigation}
           onClose={() => setOpen(null)}
           onEdit={(c) => { setOpen(null); setForm({ mode: 'edit', client: c }); }}
           onDeleted={() => { setOpen(null); state.reload(true); }}
@@ -153,7 +154,7 @@ const SECTIONS = [
   { key: 'payments', title: 'Payments', line: (r) => [r.projectOrReference || 'Payment', `${r.status || ''} · ${money(r.amount)}`] },
 ];
 
-function ClientSheet({ client, onClose, onEdit, onDeleted }) {
+function ClientSheet({ client, navigation, onClose, onEdit, onDeleted }) {
   const { role } = useAuth();
   const [err2, setErr2] = useState('');
   const [busy, setBusy] = useState(false);
@@ -242,7 +243,17 @@ function ClientSheet({ client, onClose, onEdit, onDeleted }) {
                 <View style={styles.block}>
                   {list.map((r, i) => {
                     const [a, b] = s.line(r);
-                    return <Line key={i} label={a || '—'} value={b || ''} />;
+                    /* The website's ClientDetail opens the quotation from
+                       this very row (clickable-row -> /quotations/:id). */
+                    const go = s.key === 'quotations' && navigation
+                      ? () => {
+                          onClose();
+                          navigation.navigate('Screen', {
+                            key: 'quotations', label: 'Quotations', openId: String(r.id),
+                          });
+                        }
+                      : null;
+                    return <Line key={i} label={a || '—'} value={b || ''} onPress={go} />;
                   })}
                 </View>
               </View>
@@ -410,8 +421,8 @@ function ClientForm({ mode, client, onClose, onDone }) {
   );
 }
 
-function Line({ label, value, tel, mail }) {
-  const press = tel ? () => Linking.openURL(`tel:${tel}`) : mail ? () => Linking.openURL(`mailto:${mail}`) : null;
+function Line({ label, value, tel, mail, onPress }) {
+  const press = onPress || (tel ? () => Linking.openURL(`tel:${tel}`) : mail ? () => Linking.openURL(`mailto:${mail}`) : null);
   const Box = press ? Pressable : View;
   return (
     <Box onPress={press || undefined} style={styles.line}>

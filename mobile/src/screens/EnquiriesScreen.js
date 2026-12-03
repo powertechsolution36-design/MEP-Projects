@@ -33,7 +33,7 @@ const MODES = {
   lost: { path: '/api/enquiries/lost', key: 'lost', noun: 'lost enquiry', plural: 'lost enquiries' },
 };
 
-export default function EnquiriesScreen({ route }) {
+export default function EnquiriesScreen({ route, navigation }) {
   const { role } = useAuth();
   /* The website offers New Enquiry to sales and admin only. */
   const mayAdd = role === 'sales' || role === 'admin';
@@ -126,6 +126,7 @@ export default function EnquiriesScreen({ route }) {
 
       <EnquirySheet
         enquiry={open}
+        navigation={navigation}
         onClose={() => setOpen(null)}
         onChanged={() => { setOpen(null); refresh(); }}
       />
@@ -137,12 +138,15 @@ export default function EnquiriesScreen({ route }) {
   );
 }
 
-function EnquirySheet({ enquiry, onClose, onChanged }) {
+function EnquirySheet({ enquiry, navigation, onClose, onChanged }) {
   const { role } = useAuth();
   /* The website offers the sales actions to sales and admin only, and
      allocating a lead to admin alone (enquiryService ALLOCATE_ROLES). */
   const canManage = role === 'sales' || role === 'admin';
   const canAllocate = role === 'admin';
+  /* The website gives Delete to admin alone (EnquiryDetail: user?.role
+     === 'admin'); sales may edit a lead but not remove it. */
+  const canDeleteEnquiry = role === 'admin';
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [follow, setFollow] = useState(false);
@@ -150,9 +154,24 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
   const [assigning, setAssigning] = useState(false);
   const [losing, setLosing] = useState(false);
 
+  /* The row in the list is trimmed. The lead's own record carries the
+     quotations raised from it (enquiryService: quotationsForEnquiry), so
+     it is fetched, exactly as the website's EnquiryDetail does. */
+  const detail = useRecords(`enquiry-${enquiry ? enquiry.id : 'none'}`, async () => {
+    if (!enquiry) return null;
+    const r = await api.get(`/api/enquiries/${enquiry.id}`);
+    return (r && r.enquiry) || null;
+  }, [enquiry ? enquiry.id : '']);
+
   if (!enquiry) return null;
-  const e = enquiry;
+  const e = { ...enquiry, ...(detail.data || {}) };
   const log = e.followUpLog || [];
+  const quotes = e.quotations || [];
+
+  const openQuotation = (id) => {
+    onClose();
+    navigation.navigate('Screen', { key: 'quotations', label: 'Quotations', openId: String(id) });
+  };
 
   const act = async (what) => {
     setErr(''); setBusy(what);
@@ -207,6 +226,20 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
             rows: log.map((f) => ({ label: when(f.date), value: textOf(f.actionDone, f.nextAction) })),
             empty: 'Nobody has logged a follow-up yet.',
           },
+          /* Owner request (21 Nov 2026): "All quotation need to belong to
+             enquiries only." The lead is where its quotations are found --
+             every one raised from it, each opening the document. */
+          {
+            heading: `Quotations${quotes.length ? ` · ${quotes.length}` : ''}`,
+            rows: quotes.map((qt) => ({
+              label: `${qt.quotationNumber || '—'} · ${when(qt.date)}`,
+              value: textOf(qt.division, qt.status, qt.grandTotal == null ? null : rupees(qt.grandTotal)),
+              onPress: () => openQuotation(qt.id),
+            })),
+            empty: canManage && e.status === 'Open'
+              ? 'No quotation raised from this enquiry yet. Use "Quote this" below to raise one.'
+              : 'No quotation raised from this enquiry yet.',
+          },
         ]}
         actions={
           <>
@@ -224,11 +257,33 @@ function EnquirySheet({ enquiry, onClose, onChanged }) {
               <Text style={styles.readOnlyNote}>This login can read enquiries; sales and admin work on them.</Text>
             ) : null}
             {canManage && e.status === 'Open' ? (
+              <>
+                {/* Owner decision (14 Nov 2026): a lead is quoted before it
+                    becomes an order, and the order is made from the
+                    quotation once the customer accepts it. */}
+                <Button label="Quote this" onPress={() => {
+                  onClose();
+                  navigation.navigate('Screen', {
+                    key: 'quotations', label: 'Quotations', newForEnquiry: String(e.id),
+                  });
+                }} disabled={!!busy} />
+                {/* Owner request (20 Nov 2026): "Their no option for sales
+                    order." An order can be raised straight from the lead,
+                    which marks it Won when it saves. */}
+                <Button label="Create sales order" onPress={() => {
+                  onClose();
+                  navigation.navigate('Screen', {
+                    key: 'sos', label: 'Sales Orders', newForEnquiry: String(e.id),
+                  });
+                }} disabled={!!busy} />
+              </>
+            ) : null}
+            {canManage && e.status === 'Open' ? (
               <Button label="Mark as lost" tone="plain" onPress={() => setLosing(true)} disabled={!!busy} />
             ) : canManage && e.status === 'Lost' ? (
               <Button label={busy === 'reopen' ? 'Reopening…' : 'Reopen it'} tone="plain" onPress={() => act('reopen')} disabled={!!busy} />
             ) : null}
-            {canManage ? (
+            {canDeleteEnquiry ? (
             <Button
               label={busy === 'del' ? 'Deleting…' : 'Delete this enquiry'}
               tone="plain" disabled={!!busy}
