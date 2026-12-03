@@ -9,8 +9,8 @@
  * that would be wrong for two thirds of the work.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Image, Pressable, StyleSheet } from 'react-native';
-import { api } from '../api/client';
+import { View, Text, Image, Pressable, Linking, StyleSheet } from 'react-native';
+import { api, baseUrl } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import SignaturePad from '../components/SignaturePad';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
@@ -234,6 +234,15 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
             ) : null}
 
             <Text style={styles.heading}>THE PROJECT</Text>
+            {/* The quotation the site was won on, as on the website
+                (ProjectDetail openQuotation): a tokenised public link. */}
+            <Button label={busy === 'quote' ? 'Opening…' : 'Open the quotation'} tone="plain" disabled={!!busy}
+              onPress={() => send('quote', async () => {
+                const r = await api.get(`/api/projects/${p.id}/quotation-pdf-link`);
+                const t = r && r.pdfToken;
+                if (!t) throw new Error('No PDF is available for this quotation.');
+                await Linking.openURL(`${baseUrl}/api/public/quotations/${t}`);
+              }, 'Could not open the quotation.')} />
             <Button label="Add a checklist point" tone="plain" onPress={() => setForm({ kind: 'addPoint' })} />
             <Button label="Apply a checklist template" tone="plain" onPress={() => setForm({ kind: 'applyTemplate' })} />
             <Button label="Set the target dates" tone="plain" onPress={() => setForm({ kind: 'timeline' })} />

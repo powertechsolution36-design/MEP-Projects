@@ -87,6 +87,8 @@ export default function ServiceCallsScreen({ route }) {
     });
   }, [all, status, q]);
 
+  const toSend = useReportsToSend(!mine && mayManage);
+
   return (
     <>
       <RecordList
@@ -95,7 +97,32 @@ export default function ServiceCallsScreen({ route }) {
         noun={mine ? 'task' : 'service call'}
         keyOf={(x) => String(x.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search customer, site, number or phone' }}
-        filters={<Chips options={tabs} value={status} onChange={setStatus} />}
+        filters={(
+          <>
+            <Chips options={tabs} value={status} onChange={setStatus} />
+            {toSend.length ? (
+              <Card style={styles.queue}>
+                <Text style={styles.queueTitle}>Reports to send ({toSend.length})</Text>
+                <Text style={styles.queueNote}>
+                  Completed by the engineer — open each one and send the report to the client on WhatsApp.
+                </Text>
+                {toSend.map((c) => (
+                  <Pressable key={String(c.id)} style={styles.queueRow} onPress={() => setOpen(c)}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.queueWho} numberOfLines={2}>
+                        {c.complaintNumber ? `PSC-${c.complaintNumber} ` : ''}{c.customer || 'Service call'}
+                      </Text>
+                      <Text style={styles.queueWhen} numberOfLines={1}>
+                        {textOf(c.site, c.engineer ? `by ${c.engineer}` : '', c.completedAt ? when(c.completedAt) : '')}
+                      </Text>
+                    </View>
+                    <Text style={styles.queueGo}>Send report</Text>
+                  </Pressable>
+                ))}
+              </Card>
+            ) : null}
+          </>
+        )}
         emptyTitle={mine ? 'Nothing assigned to you' : undefined}
         emptyNote={mine ? 'Calls given to you will show here.' : undefined}
         renderItem={({ item: x }) => (
@@ -166,6 +193,23 @@ function useEngineerName(call) {
     return () => { live = false; };
   }, [id]);
   return name;
+}
+
+/* The office's WhatsApp queue, copied from the website's service call list:
+   calls the engineer has finished whose report has not been sent to the
+   client yet. The website shows it to admin / service_mgr / solar_pm only,
+   which is the same set as service.manage. */
+function useReportsToSend(enabled) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    if (!enabled) { setRows([]); return; }
+    let live = true;
+    api.get('/api/service-calls/reports-to-send')
+      .then((r) => { if (live) setRows((r && (r.serviceCalls || r.rows)) || []); })
+      .catch(() => { if (live) setRows([]); });
+    return () => { live = false; };
+  }, [enabled]);
+  return rows;
 }
 
 function CallSheet({ call, onClose, onChanged }) {
@@ -712,6 +756,13 @@ const styles = StyleSheet.create({
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },
   pills: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 },
+  queue: { borderLeftWidth: 4, borderLeftColor: colour.danger, gap: 6 },
+  queueTitle: { ...type.title },
+  queueNote: { ...type.small, color: colour.muted },
+  queueRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colour.line },
+  queueWho: { ...type.body, fontWeight: '700' },
+  queueWhen: { ...type.small, color: colour.muted },
+  queueGo: { ...type.small, color: colour.brand, fontWeight: '700' },
   chev: { ...type.title, color: colour.muted },
   fabRow: { position: 'absolute', left: 16, right: 16, bottom: 18, flexDirection: 'row', gap: 10 },
   fab: {

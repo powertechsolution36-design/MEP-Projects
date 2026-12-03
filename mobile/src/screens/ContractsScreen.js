@@ -7,8 +7,9 @@
  * sort and the colour.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { api } from '../api/client';
+import { View, Text, Pressable, Share, Platform, Linking, StyleSheet } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
@@ -19,6 +20,13 @@ import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
+/* The three papers the website can produce for a contract
+   (AmcDocument.jsx TEMPLATE_TYPES). */
+const AMC_DOCS = [
+  { key: 'comprehensive', label: 'Comprehensive AMC' },
+  { key: 'non-comprehensive', label: 'Non-Comprehensive AMC' },
+  { key: 'amc-letter', label: 'AMC Letter' },
+];
 const ORDER = { Expired: 0, 'Expiring Soon': 1, Active: 2 };
 
 export default function ContractsScreen() {
@@ -124,12 +132,44 @@ export default function ContractsScreen() {
 }
 
 function ContractSheet({ contract, onClose, onChanged }) {
+  const { token } = useAuth();
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   if (!contract) return null;
   const x = contract;
   const visits = x.scheduledVisits || [];
+
+  /* The AMC letter is a tokenised public link, exactly as on the website
+     (ContractDetail asks for it only once the payment reads Paid), so it
+     opens in the browser and can be sent on from there. */
+  const openLetter = async () => {
+    setErr(''); setBusy('letter');
+    try {
+      const r = await api.get(`/api/contracts/${x.id}/letter-link`);
+      const t = r && r.letterToken;
+      if (!t) throw new Error('No letter is available for this contract yet.');
+      await Linking.openURL(`${baseUrl}/api/public/amc-letters/${t}`);
+    } catch (e) { setErr((e && e.message) || 'Could not open the letter.'); }
+    finally { setBusy(''); }
+  };
+
+  /* The offer documents are served as a PDF from behind the login, so they
+     are fetched with the token and handed on, the way the CSV exports are. */
+  const openDoc = async (type) => {
+    setErr(''); setBusy('doc');
+    try {
+      const to = `${FileSystem.cacheDirectory}${type}-amc.pdf`;
+      const res = await FileSystem.downloadAsync(
+        `${baseUrl}/api/amc-documents/generate/${x.id}/${type}/pdf`, to,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      if (res.status !== 200) throw new Error(`The server answered ${res.status}.`);
+      if (Platform.OS !== 'web') await Share.share({ url: res.uri, title: 'AMC document' });
+      setForm(null);
+    } catch (e) { setErr((e && e.message) || 'Could not fetch the document.'); }
+    finally { setBusy(''); }
+  };
 
   return (
     <>
@@ -185,6 +225,12 @@ function ContractSheet({ contract, onClose, onChanged }) {
           <>
             {err ? <Banner text={err} tone="danger" /> : null}
             <Button label="Record the payment" onPress={() => setForm('pay')} disabled={!!busy} />
+            {x.payment && x.payment.status === 'Paid' ? (
+              <Button label={busy === 'letter' ? 'Opening…' : 'Open the AMC letter'}
+                tone="plain" disabled={!!busy} onPress={openLetter} />
+            ) : null}
+            <Button label={busy === 'doc' ? 'Fetching…' : 'AMC documents'}
+              tone="plain" disabled={!!busy} onPress={() => setForm('doc')} />
             {visits.some((v) => !v.completedDate)
               ? <Button label="Mark a PM visit done" tone="plain" onPress={() => setForm('visit')} disabled={!!busy} />
               : null}
@@ -208,6 +254,16 @@ function ContractSheet({ contract, onClose, onChanged }) {
         }
       />
 
+      {form === 'doc' ? (
+        <FormSheet title="AMC documents" onClose={() => setForm(null)} height="52%">
+          <Text style={styles.docNote}>Each one is the paper the website prints for this contract.</Text>
+          {AMC_DOCS.map((d) => (
+            <Button key={d.key} label={busy === 'doc' ? 'Fetching…' : d.label}
+              tone="plain" disabled={!!busy} onPress={() => openDoc(d.key)} />
+          ))}
+          {err ? <Banner text={err} tone="danger" /> : null}
+        </FormSheet>
+      ) : null}
       {form === 'pay' ? (
         <PaymentForm contract={x} onClose={() => setForm(null)} onDone={() => { setForm(null); onChanged(); }} />
       ) : null}
@@ -497,6 +553,7 @@ function RenewForm({ contract, onClose, onDone }) {
 }
 
 const styles = StyleSheet.create({
+  docNote: { ...type.small, color: colour.muted, paddingBottom: 4 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },

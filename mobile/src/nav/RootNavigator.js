@@ -3,6 +3,8 @@
  * placement table -- not hand-written per role. Adding a menu item on
  * the website and running `npm run menu` is enough to make it appear.
  */
+import { useState } from 'react';
+import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -38,6 +40,7 @@ import SubscriptionsScreen from '../screens/SubscriptionsScreen';
 import ReportsScreen from '../screens/ReportsScreen';
 import MoreScreen from '../screens/MoreScreen';
 import PlaceholderScreen from '../screens/PlaceholderScreen';
+import { Segments } from '../components/ui';
 import { colour } from '../theme';
 
 const Tab = createBottomTabNavigator();
@@ -95,6 +98,36 @@ function ScreenRoute(props) {
   return <Real {...props} />;
 }
 
+/*
+ * A tab that carries more than one menu item -- admin's Work tab holds
+ * Projects, Service Calls and AMC / PM, because five tabs cannot carry
+ * twenty-one screens. The switcher sits above the screen so every one
+ * of them is reachable; without it the second and third were not.
+ */
+function GroupTab(props) {
+  const { role } = useAuth();
+  const group = (props.route && props.route.params && props.route.params.group) || [];
+  const byKey = Object.fromEntries(menuForRole(role).map((m) => [m.key, m]));
+  const [key, setKey] = useState(group[0]);
+  const item = byKey[key] || { key, label: key, path: '/' };
+  const Real = screenFor(key);
+  const route = { ...props.route, params: { ...props.route.params, key, label: item.label, path: item.path } };
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+        <Segments
+          options={group.map((k) => ({ key: k, label: (byKey[k] || {}).label || k }))}
+          value={key}
+          onChange={setKey}
+        />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Real {...props} route={route} />
+      </View>
+    </View>
+  );
+}
+
 function Tabs() {
   const { role } = useAuth();
   const items = menuForRole(role);
@@ -120,7 +153,7 @@ function Tabs() {
             <Tab.Screen
               key={first}
               name={label}
-              component={screenFor(first)}
+              component={Array.isArray(keys) ? GroupTab : screenFor(first)}
               initialParams={{ key: first, label: item.label, path: item.path, group: Array.isArray(keys) ? keys : null }}
               options={{ tabBarIcon: ({ focused }) => <NavIcon name={icon} focused={focused} /> }}
             />

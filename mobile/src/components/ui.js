@@ -10,7 +10,11 @@ export function Card({ children, style, onPress }) {
   return (
     <Box
       onPress={onPress}
-      style={({ pressed } = {}) => [styles.card, shadow.card, pressed && styles.pressed, style]}
+      /* A plain View ignores a function style -- only Pressable calls it --
+         so a Card with nothing to tap would lose its background. */
+      style={onPress
+        ? ({ pressed } = {}) => [styles.card, shadow.card, pressed && styles.pressed, style]
+        : [styles.card, shadow.card, style]}
     >
       {children}
     </Box>
