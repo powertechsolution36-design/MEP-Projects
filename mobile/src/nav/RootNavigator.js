@@ -26,6 +26,7 @@ import ClientsScreen from '../screens/ClientsScreen';
 import EnquiriesScreen from '../screens/EnquiriesScreen';
 import SalesOrdersScreen from '../screens/SalesOrdersScreen';
 import QuotationsScreen from '../screens/QuotationsScreen';
+import ItemsScreen from '../screens/ItemsScreen';
 import ProjectsScreen from '../screens/ProjectsScreen';
 import PaymentsScreen from '../screens/PaymentsScreen';
 import ContractsScreen from '../screens/ContractsScreen';
@@ -66,6 +67,7 @@ const BUILT = {
   sos: SalesOrdersScreen,
   soclosing: SalesOrdersScreen,
   quotations: QuotationsScreen,
+  items: ItemsScreen,
   projects: ProjectsScreen,
   payments: PaymentsScreen,
   pmlist: ContractsScreen,

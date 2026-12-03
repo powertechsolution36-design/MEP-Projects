@@ -1,6 +1,6 @@
 /* GENERATED FILE -- do not edit.
  * Written by scripts/generate-menu.js from
- * new-app/frontend/src/nav/menuConfig.js on 2026-11-27.
+ * new-app/frontend/src/nav/menuConfig.js on 2026-12-03.
  * Change the web app's menu, then run: npm run menu
  */
 export const ROLE_LABELS = {
@@ -165,6 +165,11 @@ export const MENUS = {
       "key": "companyprofile",
       "label": "Company Profile",
       "path": "/company-profile"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ],
   "sales": [
@@ -197,6 +202,11 @@ export const MENUS = {
       "key": "lost",
       "label": "Lost Enquiries",
       "path": "/enquiries/lost"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ],
   "hvac_pm": [
@@ -249,6 +259,11 @@ export const MENUS = {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ],
   "solar_pm": [
@@ -321,6 +336,11 @@ export const MENUS = {
       "key": "checklists",
       "label": "Checklists",
       "path": "/checklists"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ],
   "mep_pm": [
@@ -368,6 +388,11 @@ export const MENUS = {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ],
   "engineer": [
@@ -518,6 +543,11 @@ export const MENUS = {
       "key": "quotations",
       "label": "Quotations",
       "path": "/quotations"
+    },
+    {
+      "key": "items",
+      "label": "Items",
+      "path": "/items"
     }
   ]
 };

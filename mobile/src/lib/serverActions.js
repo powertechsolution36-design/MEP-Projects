@@ -63,6 +63,12 @@ export const SERVER_ACTIONS = [
   { method: 'POST',   path: '/api/quotations/:id/convert',                 screen: 'QuotationsScreen', does: 'Convert to a sales order' },
   { method: 'DELETE', path: '/api/quotations/:id',                         screen: 'QuotationsScreen', does: 'Delete a quotation' },
 
+  /* The item library (owner request, 3 Dec 2026). Items and their amounts
+     are filed by saving a quotation, never typed; these two are the
+     corrections admin can make by hand. */
+  { method: 'PATCH',  path: '/api/item-names/:id',                          screen: 'ItemsScreen',      does: 'Correct an item: name, unit, section' },
+  { method: 'DELETE', path: '/api/item-names/:id',                          screen: 'ItemsScreen',      does: 'Remove an item from the list' },
+
   // --- Projects ---
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/tick',          screen: 'ProjectsScreen',   does: 'Tick a checklist point' },
   { method: 'PATCH',  path: '/api/projects/:id/checklist/:i/remark',        screen: 'ProjectsScreen',   does: 'Write a checklist remark' },

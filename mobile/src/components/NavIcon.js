@@ -19,6 +19,16 @@ const D = {
   bank: 'M4 9.6 12 5l8 4.6M6 11v7M12 11v7M18 11v7M4 20h16',
   clock: 'M12 4.6a7.4 7.4 0 1 1 0 14.8 7.4 7.4 0 0 1 0-14.8ZM12 8v4.4l3 1.8',
   chart: 'M5 19V9M10 19V5M15 19v-7M20 19v-4',
+  /* Added 3 Dec 2026 so the More screen does not use one drawing for four
+     different things -- four ticks and three sets of lines told nobody
+     anything apart. */
+  doc: 'M6.4 3.6h7.2l4 4v12.8H6.4ZM13.6 3.6v4h4',
+  trophy: 'M8 4.4h8v4a4 4 0 0 1-8 0ZM8 5.6H5.4v1.2A2.6 2.6 0 0 0 8 9.4M16 5.6h2.6v1.2A2.6 2.6 0 0 1 16 9.4M10.4 12.4h3.2l-.4 3.6h-2.4ZM8.4 19.6h7.2',
+  cross: 'M12 4.6a7.4 7.4 0 1 1 0 14.8 7.4 7.4 0 0 1 0-14.8ZM9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6',
+  rupee: 'M8 5.4h8M8 9h8M15 5.4c0 3.2-2.4 4.8-5.6 4.8h-1.4l7 8.4',
+  'in': 'M12 5.2v11.2M8.4 13l3.6 3.4 3.6-3.4M4.6 15v4a1 1 0 0 0 1 1h12.8a1 1 0 0 0 1-1v-4',
+  tag: 'M4.6 11.4V5.2a.6.6 0 0 1 .6-.6h6.2l8 8-6.8 6.8ZM8.2 8.2h.01',
+  people: 'M9 11.4a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.6 19.4c0-3 2.4-4.8 5.4-4.8s5.4 1.8 5.4 4.8M15.4 5.8a3 3 0 0 1 0 5.8M16.8 14.9c2.1.4 3.6 2 3.6 4.5',
   dots: '',
   user: '',
 };

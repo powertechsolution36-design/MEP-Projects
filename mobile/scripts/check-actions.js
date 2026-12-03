@@ -16,7 +16,13 @@ const root = path.join(__dirname, '..');
 const ROUTES_DIR = path.join(root, '../new-app/backend/src/routes');
 
 /* Routers whose writes are not part of the staff app. */
-const SKIP = new Set(['portal', 'public', 'push', 'auth', 'formDraft', 'notification', 'itemName', 'dashboard']);
+/*
+ * itemName left this list on 3 Dec 2026: the item library used to be a
+ * background convenience with nothing on the phone, and is now a screen
+ * of its own that edits and deletes, so its writes are audited like the
+ * rest.
+ */
+const SKIP = new Set(['portal', 'public', 'push', 'auth', 'formDraft', 'notification', 'dashboard']);
 
 /* routerFile -> the path segment it is mounted at */
 const MOUNT = {
@@ -25,7 +31,7 @@ const MOUNT = {
   dailyTask: 'daily-tasks', enquiry: 'enquiries', inventory: 'inventory', payment: 'payments',
   paymentTermTemplate: 'payment-term-templates', project: 'projects', quotation: 'quotations',
   quotationTemplate: 'quotation-templates', salesOrder: 'sales-orders', serviceCall: 'service-calls',
-  subscription: 'subscriptions', user: 'users',
+  subscription: 'subscriptions', user: 'users', itemName: 'item-names',
 };
 
 /** A path as segments, with every parameter reduced to ':' so
