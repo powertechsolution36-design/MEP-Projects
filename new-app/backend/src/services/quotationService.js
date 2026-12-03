@@ -340,7 +340,14 @@ async function createQuotation(companyId, data, actorId, deps) {
     ...equipmentItems.map(i => ({ ...i, section: 'Equipment' })),
     ...accessoriesItems.map(i => ({ ...i, section: 'Accessories' })),
   ];
-  await bulkUpsertFromLineItems(companyId, data.division, allItems, deps);
+  /* Owner request (3 Dec 2026): the item library remembers the AMOUNT too,
+     and which quotation it was quoted on. */
+  await bulkUpsertFromLineItems(companyId, data.division, allItems, deps, {
+    quotationId: quotation.id,
+    quotationNumber: quotation.quotationNumber,
+    customerName: quotation.customerName,
+    usedAt: new Date(),
+  });
 
   return quotation;
 }
@@ -407,7 +414,12 @@ async function updateQuotation(companyId, quotationId, data, actorId, deps) {
       ...eqItems.map(i => ({ ...i, section: 'Equipment' })),
       ...accItems.map(i => ({ ...i, section: 'Accessories' })),
     ];
-    await bulkUpsertFromLineItems(companyId, division, allItems, deps);
+    await bulkUpsertFromLineItems(companyId, division, allItems, deps, {
+      quotationId: existing.id,
+      quotationNumber: existing.quotationNumber,
+      customerName: data.customerName || existing.customerName,
+      usedAt: new Date(),
+    });
   }
 
   patch.lastEditedBy = actorId;

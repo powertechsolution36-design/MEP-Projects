@@ -20,14 +20,34 @@ import AmountInput, { GstSelect } from '../../components/AmountInput';
  * 'item' rows and leaves the rest blank.
  */
 
+/**
+ * The rows as the server should receive them: anything the editor keeps
+ * only for itself is dropped. `knownRates` is the item's price history,
+ * held on the row so the older amounts can be offered under the
+ * description box; it is not part of the quotation.
+ */
+export function forSaving(items) {
+  return (items || [])
+    .filter((i) => i && i.description)
+    .map(({ knownRates, ...rest }) => rest);
+}
+
 export const EMPTY_LINE = {
   rowType: 'item', description: '', unit: 'Nos', qty: 1, supplyRate: 0, installationRate: 0, gstPercent: null,
 };
 
 const ROW_LABEL = { heading: 'Heading', spec: 'Specification', sub: 'Sub-row' };
 
-/** Item description input with autocomplete from the item-name library. */
-function ItemAutocomplete({ value, onChange, onAutocomplete }) {
+/**
+ * Item description input with autocomplete from the item-name library.
+ *
+ * Owner request (3 Dec 2026): "when we add item and their amount it should
+ * be used again both the item name and amount for new quotation." So the
+ * library hands back the amounts the item has been quoted at, picking one
+ * fills the rates as well as the name, and the older amounts are offered
+ * beneath the box so a different one can be taken instead.
+ */
+function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSolar }) {
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
 
@@ -45,6 +65,16 @@ function ItemAutocomplete({ value, onChange, onAutocomplete }) {
     }
   }
 
+  const take = (item) => {
+    onChange(item.name);
+    if (onPick) onPick(item);
+    setShowSuggestions(false);
+    setSuggestions([]);
+  };
+
+  /* Only worth offering when there is more than one amount on file. */
+  const others = Array.isArray(rates) && rates.length > 1 ? rates : [];
+
   return (
     <div style={{ position: 'relative' }}>
       <input
@@ -59,18 +89,48 @@ function ItemAutocomplete({ value, onChange, onAutocomplete }) {
         <ul style={{
           position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10,
           background: '#fff', border: '1px solid #ccc', borderRadius: 4,
-          listStyle: 'none', margin: 0, padding: 0, maxHeight: 150, overflowY: 'auto',
+          listStyle: 'none', margin: 0, padding: 0, maxHeight: 220, overflowY: 'auto',
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
         }}>
-          {suggestions.map((s, i) => (
-            <li key={i}
-              onMouseDown={() => { onChange(s.name); setShowSuggestions(false); setSuggestions([]); }}
-              style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #eee' }}
-            >
-              {s.name} {s.unit ? <span style={{ color: '#888', fontSize: 12 }}>({s.unit})</span> : null}
-            </li>
-          ))}
+          {suggestions.map((s, i) => {
+            const last = (Number(s.lastSupplyRate) || 0) + (Number(s.lastInstallationRate) || 0);
+            return (
+              <li key={i}
+                onMouseDown={() => take(s)}
+                style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #eee' }}
+              >
+                {s.name} {s.unit ? <span style={{ color: '#888', fontSize: 12 }}>({s.unit})</span> : null}
+                {last > 0 && (
+                  <span style={{ color: '#2e7d32', fontSize: 12, marginLeft: 6 }}>
+                    last {money(last)}
+                    {(s.rates || []).length > 1 ? ` · ${s.rates.length} amounts on file` : ''}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {others.length > 0 && (
+        <div style={{ marginTop: 4, fontSize: 12, color: '#5b6b7c' }}>
+          Used before at:{' '}
+          {others.map((r, i) => {
+            const amt = (Number(r.supplyRate) || 0) + (isSolar ? 0 : (Number(r.installationRate) || 0));
+            const where = (r.quotations || []).map((u) => u.quotationNumber).filter(Boolean).join(', ');
+            return (
+              <button
+                key={i}
+                type="button"
+                className="btn sec sm"
+                style={{ marginRight: 4, marginBottom: 2 }}
+                title={where ? `Used on ${where}` : undefined}
+                onMouseDown={() => onPick && onPick({ ...r, useThisRate: true })}
+              >
+                {money(amt)}
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );
@@ -79,6 +139,37 @@ function ItemAutocomplete({ value, onChange, onAutocomplete }) {
 export default function LineItemsEditor({ items, setItems, label, onAutocomplete, isSolar }) {
   function setItemField(idx, key, value) {
     setItems(prev => { const c = [...prev]; c[idx] = { ...c[idx], [key]: value }; return c; });
+  }
+
+  /*
+   * Owner request (3 Dec 2026): picking an item from the library brings
+   * its amount with it. The rates offered are the ones this item was
+   * quoted at before, newest first -- nothing is forced, every figure can
+   * still be typed over.
+   *
+   * `useThisRate` means one of the older amounts was chosen rather than
+   * the item itself, so only the money changes.
+   */
+  function applyPicked(idx, picked) {
+    if (!picked) return;
+    setItems(prev => {
+      const c = [...prev];
+      const row = { ...c[idx] };
+      if (picked.useThisRate) {
+        row.supplyRate = Number(picked.supplyRate) || 0;
+        row.installationRate = Number(picked.installationRate) || 0;
+        if (picked.unit) row.unit = picked.unit;
+      } else {
+        if (picked.unit) row.unit = picked.unit;
+        row.supplyRate = Number(picked.lastSupplyRate) || 0;
+        row.installationRate = Number(picked.lastInstallationRate) || 0;
+        /* Kept on the row so the other amounts can be offered under the
+           box; it is stripped before the quotation is saved. */
+        row.knownRates = Array.isArray(picked.rates) ? picked.rates : [];
+      }
+      c[idx] = row;
+      return c;
+    });
   }
   function addRow(rowType) {
     setItems(prev => [...prev, {
@@ -190,6 +281,9 @@ export default function LineItemsEditor({ items, setItems, label, onAutocomplete
                       value={item.description}
                       onChange={val => setItemField(idx, 'description', val)}
                       onAutocomplete={onAutocomplete}
+                      rates={item.knownRates}
+                      isSolar={isSolar}
+                      onPick={(picked) => applyPicked(idx, picked)}
                     />
                   </td>
                   <td><input value={item.unit || ''} onChange={e => setItemField(idx, 'unit', e.target.value)} style={{ width: 60 }} /></td>

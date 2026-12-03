@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import { money, today } from '../../utils/format';
 import DivisionSelector from '../../components/DivisionSelector';
 import { quotationProblem } from './quotationValidation';
-import LineItemsEditor, { EMPTY_LINE } from './LineItemsEditor';
+import LineItemsEditor, { EMPTY_LINE, forSaving } from './LineItemsEditor';
 import { GstSelect } from '../../components/AmountInput';
 import DraftBar, { useDrafts } from '../../components/DraftBar';
 import ClientSelect from '../../components/ClientSelect';
@@ -329,8 +329,8 @@ export default function QuotationCreate() {
         // subtotal, with GST then charged on what is left.
         discountAmount: form.discountAmount === '' || form.discountAmount == null
           ? 0 : Number(form.discountAmount),
-        equipmentItems: equipmentItems.filter(i => i.description),
-        accessoriesItems: accessoriesItems.filter(i => i.description),
+        equipmentItems: forSaving(equipmentItems),
+        accessoriesItems: forSaving(accessoriesItems),
         paymentTerms: paymentTerms.filter(t => t.label || t.wording),
         paymentTermTemplateId: selectedTemplate || undefined,
         excludedWorks: excludedWorks.filter(Boolean),

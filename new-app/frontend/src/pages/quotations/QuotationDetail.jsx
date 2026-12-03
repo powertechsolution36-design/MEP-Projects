@@ -5,7 +5,7 @@ import { api } from '../../api/client';
 import { money, fmtDate } from '../../utils/format';
 import DivisionSelector from '../../components/DivisionSelector';
 import { quotationProblem } from './quotationValidation';
-import LineItemsEditor from './LineItemsEditor';
+import LineItemsEditor, { forSaving } from './LineItemsEditor';
 import { GstSelect } from '../../components/AmountInput';
 import { quotationTotals } from './quotationTotals';
 import { whatsappUrl, displayNumber } from '../../utils/whatsapp';
@@ -194,8 +194,8 @@ export default function QuotationDetail() {
         gstPercent: form.gstPercent === '' || form.gstPercent == null ? 18 : Number(form.gstPercent), // 0% allowed
         discountAmount: form.discountAmount === '' || form.discountAmount == null
           ? 0 : Number(form.discountAmount),
-        equipmentItems: equipItems.filter(i => i.description),
-        accessoriesItems: accItems.filter(i => i.description),
+        equipmentItems: forSaving(equipItems),
+        accessoriesItems: forSaving(accItems),
         paymentTerms: payTerms.filter(t => t.label || t.wording),
         excludedWorks: exclWorks.filter(Boolean),
       };

@@ -998,6 +998,19 @@ function createEnquiryFakeStore(seed = {}) {
       doc.lastUsedAt = new Date().toISOString();
       return cloneDeep(doc);
     },
+    /* One more use, with the amount it was used at (owner request,
+       3 Dec 2026). The service has already folded the new amount in. */
+    async recordUse(id, fields) {
+      const doc = state.itemNames.find((i) => matchesId(i, id));
+      if (!doc) return null;
+      doc.usageCount = (doc.usageCount || 0) + 1;
+      doc.lastUsedAt = new Date().toISOString();
+      doc.rates = fields.rates;
+      doc.lastSupplyRate = fields.lastSupplyRate;
+      doc.lastInstallationRate = fields.lastInstallationRate;
+      if (fields.unit) doc.unit = fields.unit;
+      return cloneDeep(doc);
+    },
     async create(data) {
       const dup = state.itemNames.find(
         (i) => sameCompany(i, data.companyId) && i.division === data.division && i.normalizedName === data.normalizedName

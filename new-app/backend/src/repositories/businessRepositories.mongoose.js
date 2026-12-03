@@ -1037,6 +1037,30 @@ const itemNameRepo = {
     ).lean();
     return toPlainLean(doc);
   },
+  /*
+   * One more use of an item, together with the amount it was used at.
+   * The whole rate list is written back because the service has already
+   * folded the new amount into it -- the same figures again are one row
+   * with a higher count, a new figure is a new row (owner request,
+   * 3 Dec 2026).
+   */
+  async recordUse(id, fields) {
+    const doc = await ItemName.findByIdAndUpdate(
+      id,
+      {
+        $inc: { usageCount: 1 },
+        $set: {
+          lastUsedAt: new Date(),
+          rates: fields.rates,
+          lastSupplyRate: fields.lastSupplyRate,
+          lastInstallationRate: fields.lastInstallationRate,
+          ...(fields.unit ? { unit: fields.unit } : {}),
+        },
+      },
+      { new: true }
+    ).lean();
+    return toPlainLean(doc);
+  },
   async create(data) {
     try {
       const doc = await ItemName.create(data);

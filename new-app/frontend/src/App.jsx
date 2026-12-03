@@ -33,6 +33,7 @@ import QuotationList from './pages/quotations/QuotationList';
 import QuotationCreate from './pages/quotations/QuotationCreate';
 import QuotationDetail from './pages/quotations/QuotationDetail';
 import QuotationConvert from './pages/quotations/QuotationConvert';
+import ItemRegister from './pages/items/ItemRegister';
 
 /* ── Service Call module screens (Stage 7 Pass 4A) ── */
 import ServiceCallList from './pages/service/ServiceCallList';
@@ -151,6 +152,9 @@ export default function App() {
           {/* Owner decision (14 Nov 2026): a lead becomes an order here, and
               only here — the enquiry's own convert screen is gone. */}
           <Route path="quotations/:id/convert" element={<QuotationConvert />} />
+          {/* Owner request (3 Dec 2026): the item library, with every amount
+              each item has been quoted at. */}
+          <Route path="items" element={<ItemRegister />} />
           <Route path="service-calls" element={<ServiceCallList />} />
           <Route path="service-calls/new" element={<ServiceCallCreate />} />
           <Route path="service-calls/:id" element={<ServiceCallDetail />} />

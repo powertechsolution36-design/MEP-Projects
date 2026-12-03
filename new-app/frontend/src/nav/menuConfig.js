@@ -180,6 +180,16 @@ export const MENUS = {
  * have no PWA menu item. Appended AFTER each role's PWA items so the PWA
  * menus above stay exactly as traced (same items, labels, order).
  */
+/*
+ * Owner request (3 Dec 2026): an Items section beside the quotation work,
+ * holding every item that has been written on a quotation and every amount
+ * it was quoted at. It goes to everyone who builds quotations -- admin,
+ * sales, finance and the three Managers -- not only to the roles that still
+ * carry the Quotations register, because admin and sales are the ones
+ * raising offers and reach a quotation through the lead instead.
+ */
+const ITEMS_ENTRY = ['items', '📦 Items', '/items'];
+
 export const NEW_APP_MENU_ADDITIONS = {
   super: [['subscriptions', '💳 Subscriptions', '/admin/subscriptions']],
   admin: [
@@ -188,8 +198,13 @@ export const NEW_APP_MENU_ADDITIONS = {
     // Owner decision (27 Oct 2026): approving a client's portal login.
     ['customerLogins', '👤 Customer Logins', '/customer-accounts'],
     ['companyprofile', '🏷️ Company Profile', '/company-profile'],
+    ITEMS_ENTRY,
   ],
-  finance: [['quotations', '📄 Quotations', '/quotations']],
+  sales: [ITEMS_ENTRY],
+  hvac_pm: [ITEMS_ENTRY],
+  solar_pm: [ITEMS_ENTRY],
+  mep_pm: [ITEMS_ENTRY],
+  finance: [['quotations', '📄 Quotations', '/quotations'], ITEMS_ENTRY],
   service_mgr: [
     ['dailyTasks', '✅ Daily Tasks', '/daily-tasks'],
     ['customerLogins', '👤 Customer Logins', '/customer-accounts'],

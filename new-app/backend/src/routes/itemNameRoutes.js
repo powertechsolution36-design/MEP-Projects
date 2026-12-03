@@ -5,7 +5,7 @@ const { sendError } = require('../errors');
 const { createAuthMiddleware } = require('../middleware/authMiddleware');
 const { requireCompanyContext } = require('../middleware/tenantGuard');
 const {
-  autocomplete, listItems, deleteItemName,
+  autocomplete, listItems, itemRegister, deleteItemName,
 } = require('../services/itemNameService');
 
 function createItemNameRouter(deps) {
@@ -35,6 +35,22 @@ function createItemNameRouter(deps) {
       const { division } = req.query;
       if (!division) return res.status(400).json({ error: 'division query param is required.' });
       const items = await listItems(req.auth.companyId, division, deps);
+      return res.json({ items });
+    } catch (err) {
+      return sendError(res, err, 'itemNameRoutes');
+    }
+  });
+
+  /*
+   * The Items register (owner request, 3 Dec 2026): every item of a
+   * division with every amount it has been quoted at, and the quotation
+   * each amount came from.
+   */
+  router.get('/register', async (req, res) => {
+    try {
+      const { division } = req.query;
+      if (!division) return res.status(400).json({ error: 'division query param is required.' });
+      const items = await itemRegister(req.auth.companyId, division, deps);
       return res.json({ items });
     } catch (err) {
       return sendError(res, err, 'itemNameRoutes');
