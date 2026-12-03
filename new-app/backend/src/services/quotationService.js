@@ -147,7 +147,23 @@ function sectionGstFromItems(items, fallbackPercent) {
   }, 0);
 }
 
-function calculateTotals(equipmentItems, accessoriesItems, gstPercent, division) {
+/*
+ * Owner request (3 Dec 2026): "need a option to put discount Amount not
+ * percentage and the discounted amount will be from sub total not from
+ * grand total or grand total with GST only sub total."
+ *
+ * So: the discount is a figure in rupees, it is taken off the SUBTOTAL,
+ * and GST is then charged on what is left (owner's choice, 3 Dec 2026) --
+ * the ordinary treatment of a discount shown on the document. Where GST
+ * is worked out line by line (Solar, or per-item GST on any division) the
+ * lines themselves are not touched; their GST is scaled by the same
+ * proportion the discount takes off the subtotal, so the tax still
+ * follows the money actually being charged.
+ *
+ * No discount given means discountAmount is 0 and every figure is what it
+ * was before this was added.
+ */
+function calculateTotals(equipmentItems, accessoriesItems, gstPercent, division, discountInput) {
   const eqSupply = equipmentItems.reduce((s, i) => s + (i.supplyAmount || 0), 0);
   const eqInstall = equipmentItems.reduce((s, i) => s + (i.installationAmount || 0), 0);
   const accSupply = accessoriesItems.reduce((s, i) => s + (i.supplyAmount || 0), 0);
@@ -156,6 +172,14 @@ function calculateTotals(equipmentItems, accessoriesItems, gstPercent, division)
   const accTotal = accSupply + accInstall;
   const subtotal = eqTotal + accTotal;
   const docGst = gstPercent != null ? gstPercent : 18;
+
+  /* A discount cannot be negative and cannot be more than the offer. */
+  const wanted = Math.round(Number(discountInput) || 0);
+  const discountAmount = Math.min(Math.max(wanted, 0), subtotal);
+  const taxableAmount = subtotal - discountAmount;
+  /* What is left as a proportion of what there was, for the per-line
+     branches below. A subtotal of nothing cannot be discounted. */
+  const kept = subtotal > 0 ? taxableAmount / subtotal : 1;
 
   let gst = docGst;
   let equipmentGstAmount;
@@ -184,7 +208,16 @@ function calculateTotals(equipmentItems, accessoriesItems, gstPercent, division)
     accessoriesGstAmount = Math.round(accTotal * docGst / 100);
   }
 
-  const grandTotal = subtotal + gstAmount;
+  /*
+   * The section figures above stay as they always were -- gross, section by
+   * section -- so every document without a discount prints exactly what it
+   * printed before. The discount is a concession on the whole offer, shown
+   * once at the bottom, and the GST actually charged follows the money
+   * actually being charged.
+   */
+  if (discountAmount > 0) gstAmount = Math.round(gstAmount * kept);
+
+  const grandTotal = taxableAmount + gstAmount;
   return {
     equipmentSupplyTotal: eqSupply,
     equipmentInstallTotal: eqInstall,
@@ -195,6 +228,8 @@ function calculateTotals(equipmentItems, accessoriesItems, gstPercent, division)
     accessoriesTotal: accTotal,
     accessoriesGstAmount,
     subtotal,
+    discountAmount,
+    taxableAmount,
     gstPercent: gst,
     gstAmount,
     grandTotal,
@@ -232,7 +267,7 @@ async function createQuotation(companyId, data, actorId, deps) {
   // Calculate line item amounts
   const equipmentItems = calculateLineTotals(data.equipmentItems || [], data.division);
   const accessoriesItems = calculateLineTotals(data.accessoriesItems || [], data.division);
-  const totals = calculateTotals(equipmentItems, accessoriesItems, data.gstPercent, data.division);
+  const totals = calculateTotals(equipmentItems, accessoriesItems, data.gstPercent, data.division, data.discountAmount);
 
   // Owner decision (16 Nov 2026): a client quoted for joins the client
   // directory by itself. A side effect, never allowed to fail the save.
@@ -351,11 +386,18 @@ async function updateQuotation(companyId, quotationId, data, actorId, deps) {
   // Recalculate line items if provided
   const divisionChanged = data.division && data.division !== existing.division;
   if (data.equipmentItems !== undefined || data.accessoriesItems !== undefined || divisionChanged
-    || (data.gstPercent !== undefined && data.gstPercent !== existing.gstPercent)) {
+    || (data.gstPercent !== undefined && data.gstPercent !== existing.gstPercent)
+    || (data.discountAmount !== undefined && Number(data.discountAmount) !== (existing.discountAmount || 0))) {
     const division = data.division || existing.division;
     const eqItems = calculateLineTotals(data.equipmentItems || existing.equipmentItems || [], division);
     const accItems = calculateLineTotals(data.accessoriesItems || existing.accessoriesItems || [], division);
-    const totals = calculateTotals(eqItems, accItems, data.gstPercent != null ? data.gstPercent : existing.gstPercent, division);
+    const totals = calculateTotals(
+      eqItems,
+      accItems,
+      data.gstPercent != null ? data.gstPercent : existing.gstPercent,
+      division,
+      data.discountAmount !== undefined ? data.discountAmount : existing.discountAmount
+    );
     patch.equipmentItems = eqItems;
     patch.accessoriesItems = accItems;
     Object.assign(patch, totals);

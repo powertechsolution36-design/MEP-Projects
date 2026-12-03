@@ -116,6 +116,31 @@ function str(v) {
  * @param {object} p.quotation  Quotation document
  * @returns {Promise<Buffer>}
  */
+/**
+ * The discount rows that go under the basic total.
+ *
+ * Owner request (3 Dec 2026): "the discount line will only be seen in the
+ * quotation if i have filled the discount, if not filled nothing related
+ * to discount will be seen in the quotation pdf." Returning an empty list
+ * is what makes that true, and it is a plain function so the rule can be
+ * tested rather than guessed at from a compressed PDF.
+ *
+ * Returns [] when no discount was given, otherwise two
+ * { label, value } rows in the order they are printed.
+ */
+function discountRows(quotation) {
+  const q = quotation || {};
+  const discount = Math.max(0, Math.round(Number(q.discountAmount) || 0));
+  if (discount <= 0) return [];
+  const after = q.taxableAmount != null
+    ? Number(q.taxableAmount)
+    : (Number(q.subtotal) || 0) - discount;
+  return [
+    { label: 'LESS: DISCOUNT', value: `- ${num(discount)}` },
+    { label: 'TOTAL AFTER DISCOUNT', value: num(after) },
+  ];
+}
+
 function buildQuotationPdf({ company, quotation }) {
   return new Promise((resolve, reject) => {
     const co = company || {};
@@ -750,6 +775,15 @@ function buildQuotationPdf({ company, quotation }) {
       });
       if (!rows.length) rows.push({ cells: ['', 'No items on this quotation.', '', '', '', '', '', ''] });
       rows.push({ cells: ['', 'TOTAL (Basic)', '', '', '', '', num(q.subtotal), ''], bold: true, fill: C.yellow, mergeFrom: 6 });
+      /*
+       * Owner request (3 Dec 2026): "the discount line will only be seen in
+       * the quotation if i have filled the discount, if not filled nothing
+       * related to discount will be seen in the quotation pdf." So these two
+       * rows exist only when a discount was actually given.
+       */
+      for (const d of discountRows(q)) {
+        rows.push({ cells: ['', d.label, '', '', '', '', d.value, ''], bold: true, fill: C.yellow, mergeFrom: 6 });
+      }
       rows.push({ cells: ['', 'GRAND TOTAL WITH GST', '', '', '', '', num(q.grandTotal), ''], bold: true, fill: C.green, mergeFrom: 6 });
       itemTable([
         { title: 'S No', width: 32, align: 'center' },
@@ -819,6 +853,8 @@ function buildQuotationPdf({ company, quotation }) {
       }
       if (!rows.length) rows.push({ cells: ['', 'No items on this quotation.', '', '', '', '', '', ''] });
       rows.push(totalRow('GRAND TOTAL (BASIC)', num(q.subtotal), C.yellow));
+      /* Only when a discount was given -- see discountRows. */
+      for (const d of discountRows(q)) rows.push(totalRow(d.label, d.value, C.yellow));
       rows.push(totalRow('GRAND TOTAL WITH GST', num(q.grandTotal), C.green));
 
       const cols = [
@@ -960,4 +996,4 @@ function buildQuotationPdf({ company, quotation }) {
   });
 }
 
-module.exports = { buildQuotationPdf, imageBuffer };
+module.exports = { buildQuotationPdf, discountRows, imageBuffer };

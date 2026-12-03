@@ -37,7 +37,7 @@ export default function QuotationCreate() {
     customerEmail: '', customerGst: '', subject: '', system: '', capacity: '',
     siteDescription: '', summaryText: '', technicalDescription: '', designApproval: '',
     benefitsOfSystem: '', designBy: '', systemApprovedBy: '',
-    gstPercent: 18, offerValidity: '', delivery: '', notes: '', date: today(),
+    gstPercent: 18, discountAmount: '', offerValidity: '', delivery: '', notes: '', date: today(),
     clientId: null,
     // Owner request (17 Nov 2026): which person at the client this offer is
     // for. Picked from their record, printed as "Kind Attn:".
@@ -179,7 +179,8 @@ export default function QuotationCreate() {
       // keep the division and anything the user typed about the customer.
       setForm(prev => ({
         ...prev, offerType: '', subject: '', system: '', siteDescription: '',
-        benefitsOfSystem: '', gstPercent: 18, offerValidity: '', delivery: '', notes: '',
+        benefitsOfSystem: '', gstPercent: 18, discountAmount: '',
+        offerValidity: '', delivery: '', notes: '',
       }));
       setEquipmentItems([{ ...EMPTY_LINE }]);
       setAccessoriesItems([]);
@@ -264,7 +265,7 @@ export default function QuotationCreate() {
     || Boolean(form.system && systemOptions.length > 0 && !systemOptions.includes(form.system));
 
   function calcTotals() {
-    return quotationTotals(equipmentItems, accessoriesItems, form.gstPercent, form.division);
+    return quotationTotals(equipmentItems, accessoriesItems, form.gstPercent, form.division, form.discountAmount);
   }
 
   // Apply payment term template
@@ -323,6 +324,11 @@ export default function QuotationCreate() {
       const payload = {
         ...form,
         gstPercent: form.gstPercent === '' || form.gstPercent == null ? 18 : Number(form.gstPercent), // 0% allowed
+        // Owner request (3 Dec 2026): blank means no discount at all, and
+        // nothing about one is printed. A figure is in rupees, off the
+        // subtotal, with GST then charged on what is left.
+        discountAmount: form.discountAmount === '' || form.discountAmount == null
+          ? 0 : Number(form.discountAmount),
         equipmentItems: equipmentItems.filter(i => i.description),
         accessoriesItems: accessoriesItems.filter(i => i.description),
         paymentTerms: paymentTerms.filter(t => t.label || t.wording),
@@ -592,10 +598,29 @@ export default function QuotationCreate() {
             <div><strong>Equipment Total</strong><br/>{money(totals.eqTotal)}</div>
             <div><strong>Accessories Total</strong><br/>{money(totals.accTotal)}</div>
             <div><strong>Subtotal</strong><br/>{money(totals.subtotal)}</div>
+            {/* Owner request (3 Dec 2026): a discount in rupees, off the
+                subtotal. Left blank there is no discount and the document
+                says nothing about one. */}
+            <div>
+              <strong>Discount (₹)</strong><br/>
+              <input
+                type="number"
+                min={0}
+                value={form.discountAmount}
+                onChange={e => setField('discountAmount', e.target.value)}
+                placeholder="None"
+                style={{ width: 110 }}
+                aria-label="Discount amount in rupees"
+                title="A figure in rupees, taken off the subtotal. Leave it empty for no discount."
+              />
+            </div>
+            {totals.discountAmount > 0 && (
+              <div><strong>After discount</strong><br/>{money(totals.taxableAmount)}</div>
+            )}
             <div>
               <strong>GST %</strong><br/>
               <GstSelect value={form.gstPercent} onChange={v => setField('gstPercent', v)}
-                style={{ width: 110 }} ariaLabel="GST %" title="GST % on the subtotal — No GST charges nothing" />
+                style={{ width: 110 }} ariaLabel="GST %" title="GST % on the subtotal after any discount — No GST charges nothing" />
             </div>
             <div><strong>GST Amount</strong><br/>{money(totals.gstAmount)}</div>
             <div><strong>Grand Total</strong><br/><span style={{ fontSize: 18, fontWeight: 'bold' }}>{money(totals.grandTotal)}</span></div>

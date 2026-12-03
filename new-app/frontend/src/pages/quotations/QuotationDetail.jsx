@@ -144,6 +144,9 @@ export default function QuotationDetail() {
       benefitsOfSystem: q.benefitsOfSystem || '', designBy: q.designBy || '',
       systemApprovedBy: q.systemApprovedBy || '',
       gstPercent: q.gstPercent != null ? q.gstPercent : 18,
+      // Owner request (3 Dec 2026): blank means no discount, so a saved
+      // zero comes back as an empty box rather than a "0".
+      discountAmount: q.discountAmount ? String(q.discountAmount) : '',
       offerValidity: q.offerValidity || '', delivery: q.delivery || '',
       solarKw: q.solarKw || '', solarTariffPerUnit: q.solarTariffPerUnit ?? 13,
       notes: q.notes || '', date: q.date ? fmtDate(q.date) : '',
@@ -171,8 +174,8 @@ export default function QuotationDetail() {
     setList(prev => { const c = [...prev]; c[idx] = { ...c[idx], [key]: value }; return c; });
   }
 
-  function calcTotals(eqList, accList, gst, division) {
-    return quotationTotals(eqList, accList, gst, division);
+  function calcTotals(eqList, accList, gst, division, discount) {
+    return quotationTotals(eqList, accList, gst, division, discount);
   }
 
   // Save
@@ -189,6 +192,8 @@ export default function QuotationDetail() {
       const payload = {
         ...form,
         gstPercent: form.gstPercent === '' || form.gstPercent == null ? 18 : Number(form.gstPercent), // 0% allowed
+        discountAmount: form.discountAmount === '' || form.discountAmount == null
+          ? 0 : Number(form.discountAmount),
         equipmentItems: equipItems.filter(i => i.description),
         accessoriesItems: accItems.filter(i => i.description),
         paymentTerms: payTerms.filter(t => t.label || t.wording),
@@ -321,12 +326,12 @@ export default function QuotationDetail() {
   const pdfUrl = pdfToken && typeof window !== 'undefined'
     ? `${window.location.origin}/api/public/quotations/${pdfToken}`
     : '';
-  const totals = calcTotals(q.equipmentItems || [], q.accessoriesItems || [], q.gstPercent, q.division);
+  const totals = calcTotals(q.equipmentItems || [], q.accessoriesItems || [], q.gstPercent, q.division, q.discountAmount);
 
 
   /* ── EDIT MODE ── */
   if (editing) {
-    const editTotals = calcTotals(equipItems, accItems, form.gstPercent, form.division || q.division);
+    const editTotals = calcTotals(equipItems, accItems, form.gstPercent, form.division || q.division, form.discountAmount);
     return (
       <div className="enq-page">
         <h2>Edit Quotation — {q.quotationNumber}</h2>
@@ -427,7 +432,23 @@ export default function QuotationDetail() {
               <div><strong>Equipment Total</strong><br/>{money(editTotals.eqTotal)}</div>
               <div><strong>Accessories Total</strong><br/>{money(editTotals.accTotal)}</div>
               <div><strong>Subtotal</strong><br/>{money(editTotals.subtotal)}</div>
-              <div><strong>GST %</strong><br/><GstSelect value={form.gstPercent} onChange={v => setField('gstPercent', v)} style={{ width: 110 }} ariaLabel="GST %" title="GST % on the subtotal — No GST charges nothing" /></div>
+              <div>
+                <strong>Discount (₹)</strong><br/>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.discountAmount}
+                  onChange={e => setField('discountAmount', e.target.value)}
+                  placeholder="None"
+                  style={{ width: 110 }}
+                  aria-label="Discount amount in rupees"
+                  title="A figure in rupees, taken off the subtotal. Leave it empty for no discount."
+                />
+              </div>
+              {editTotals.discountAmount > 0 && (
+                <div><strong>After discount</strong><br/>{money(editTotals.taxableAmount)}</div>
+              )}
+              <div><strong>GST %</strong><br/><GstSelect value={form.gstPercent} onChange={v => setField('gstPercent', v)} style={{ width: 110 }} ariaLabel="GST %" title="GST % on the subtotal after any discount — No GST charges nothing" /></div>
               <div><strong>GST Amount</strong><br/>{money(editTotals.gstAmount)}</div>
               <div><strong>Grand Total</strong><br/><strong style={{ fontSize: 18 }}>{money(editTotals.grandTotal)}</strong></div>
             </div>
@@ -646,6 +667,12 @@ export default function QuotationDetail() {
           <div><strong>Equipment Total</strong><br/>{money(q.equipmentTotal)}</div>
           <div><strong>Accessories Total</strong><br/>{money(q.accessoriesTotal)}</div>
           <div><strong>Subtotal</strong><br/>{money(q.subtotal)}</div>
+          {q.discountAmount > 0 && (
+            <>
+              <div><strong>Discount</strong><br/>− {money(q.discountAmount)}</div>
+              <div><strong>After discount</strong><br/>{money(q.taxableAmount != null ? q.taxableAmount : q.subtotal - q.discountAmount)}</div>
+            </>
+          )}
           <div><strong>GST ({q.division === 'Solar' ? 'per item' : `${q.gstPercent ?? 18}%`})</strong><br/>{money(q.gstAmount)}</div>
           <div><strong>Grand Total</strong><br/><span style={{ fontSize: 18, fontWeight: 'bold' }}>{money(q.grandTotal)}</span></div>
         </div>

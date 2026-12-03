@@ -143,6 +143,13 @@ const quotationSchema = new Schema(
     accessoriesTotal: { type: Number, default: 0 },
     accessoriesGstAmount: { type: Number, default: 0 },
     subtotal: { type: Number, default: 0 },
+    // Owner request (3 Dec 2026): a discount is an AMOUNT, not a percentage,
+    // and it comes off the subtotal -- so GST is charged on what is left,
+    // which is how a discount shown on the document has to work. Zero means
+    // no discount was given, and nothing about one is printed.
+    discountAmount: { type: Number, default: 0 },
+    // The subtotal after the discount: what GST is worked out on.
+    taxableAmount: { type: Number, default: 0 },
     gstPercent: { type: Number, default: 18 },
     gstAmount: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },

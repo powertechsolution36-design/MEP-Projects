@@ -36,11 +36,23 @@ function gstOf(items, fallbackPercent) {
   }, 0);
 }
 
-export function quotationTotals(equipmentItems, accessoriesItems, gstPercentInput, division) {
+/*
+ * Owner request (3 Dec 2026): a discount in rupees, taken off the
+ * SUBTOTAL, with GST then charged on what is left. Where GST is worked
+ * out line by line the lines are untouched and their GST is scaled by
+ * the same proportion -- the server does exactly this, so the figures on
+ * screen are the figures that get saved and printed.
+ */
+export function quotationTotals(equipmentItems, accessoriesItems, gstPercentInput, division, discountInput) {
   const eqTotal = priced(equipmentItems).reduce((s, i) => s + lineTotal(i), 0);
   const accTotal = priced(accessoriesItems).reduce((s, i) => s + lineTotal(i), 0);
   const subtotal = eqTotal + accTotal;
   const docGst = gstPercentInput === '' || gstPercentInput == null ? 18 : Number(gstPercentInput);
+
+  const wanted = Math.round(Number(discountInput) || 0);
+  const discountAmount = Math.min(Math.max(wanted, 0), subtotal);
+  const taxableAmount = subtotal - discountAmount;
+  const kept = subtotal > 0 ? taxableAmount / subtotal : 1;
 
   let eqGst;
   let accGst;
@@ -59,16 +71,22 @@ export function quotationTotals(equipmentItems, accessoriesItems, gstPercentInpu
     accGst = Math.round(accTotal * docGst / 100);
   }
 
+  /* The section figures stay gross; the GST charged follows the discounted
+     money, exactly as the server does it. */
+  if (discountAmount > 0) gstAmount = Math.round(gstAmount * kept);
+
   return {
     eqTotal,
     accTotal,
     subtotal,
+    discountAmount,
+    taxableAmount,
     gstPercent: division === 'Solar' ? null : docGst,
     perItemGst: division === 'Solar' || hasOwnGst(equipmentItems) || hasOwnGst(accessoriesItems),
     equipmentGstAmount: eqGst,
     accessoriesGstAmount: accGst,
     gstAmount,
-    grandTotal: subtotal + gstAmount,
+    grandTotal: taxableAmount + gstAmount,
   };
 }
 
