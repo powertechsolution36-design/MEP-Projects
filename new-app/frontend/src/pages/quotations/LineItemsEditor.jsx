@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { money } from '../../utils/format';
 import AmountInput, { GstSelect } from '../../components/AmountInput';
 
@@ -50,6 +50,25 @@ const ROW_LABEL = { heading: 'Heading', spec: 'Specification', sub: 'Sub-row' };
 function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSolar }) {
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  /*
+   * Owner, 3 Dec 2026: "in item the Item are show but not the amount."
+   *
+   * The amount WAS there. The item table sits in a box that scrolls
+   * sideways, and a list positioned inside that box is cut off by it --
+   * sideways, so the amount after a long description ran off the edge, and
+   * downwards, so most of the list was hidden under the next panel. The
+   * list is therefore drawn in the page itself, at the coordinates of the
+   * box being typed in, where nothing can clip it.
+   */
+  const [at, setAt] = useState(null);
+  const boxRef = useRef(null);
+
+  const place = () => {
+    const el = boxRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setAt({ left: r.left, top: r.bottom + 2, width: r.width });
+  };
 
   async function handleInput(val) {
     onChange(val);
@@ -57,6 +76,7 @@ function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSo
       try {
         const data = await onAutocomplete(val);
         setSuggestions(data || []);
+        place();
         setShowSuggestions(true);
       } catch { setSuggestions([]); }
     } else {
@@ -64,6 +84,18 @@ function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSo
       setShowSuggestions(false);
     }
   }
+
+  /* Scrolling or resizing moves the box, so the list follows it. */
+  useEffect(() => {
+    if (!showSuggestions) return undefined;
+    const follow = () => place();
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    return () => {
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    };
+  }, [showSuggestions]);
 
   const take = (item) => {
     onChange(item.name);
@@ -78,33 +110,58 @@ function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSo
   return (
     <div style={{ position: 'relative' }}>
       <input
+        ref={boxRef}
         value={value || ''}
         onChange={e => handleInput(e.target.value)}
         onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-        onFocus={() => { if (suggestions.length) setShowSuggestions(true); }}
+        onFocus={() => { if (suggestions.length) { place(); setShowSuggestions(true); } }}
         placeholder="Item description"
         style={{ width: '100%' }}
       />
       {showSuggestions && suggestions.length > 0 && (
+        /*
+         * Owner, 3 Dec 2026: "in item the Item are show but not the amount."
+         * The amount was there, sitting after a long description on one
+         * line, and every one of them ran off the right-hand edge of a box
+         * as wide as the column. The name now wraps and the amount is a
+         * line of its own underneath it, so it is always on screen, and the
+         * list is wide enough to read a real item description in.
+         */
         <ul style={{
-          position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 10,
+          position: 'fixed',
+          left: at ? at.left : 0,
+          top: at ? at.top : 0,
+          width: at ? Math.max(at.width, 420) : 420,
+          maxWidth: 'calc(100vw - 32px)',
+          zIndex: 3000,
           background: '#fff', border: '1px solid #ccc', borderRadius: 4,
-          listStyle: 'none', margin: 0, padding: 0, maxHeight: 220, overflowY: 'auto',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+          listStyle: 'none', margin: 0, padding: 0, maxHeight: 300, overflowY: 'auto',
+          boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
         }}>
           {suggestions.map((s, i) => {
-            const last = (Number(s.lastSupplyRate) || 0) + (Number(s.lastInstallationRate) || 0);
+            const supply = Number(s.lastSupplyRate) || 0;
+            const install = Number(s.lastInstallationRate) || 0;
+            const last = supply + install;
             return (
               <li key={i}
                 onMouseDown={() => take(s)}
-                style={{ padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid #eee' }}
+                style={{ padding: '7px 10px', cursor: 'pointer', borderBottom: '1px solid #eee' }}
               >
-                {s.name} {s.unit ? <span style={{ color: '#888', fontSize: 12 }}>({s.unit})</span> : null}
-                {last > 0 && (
-                  <span style={{ color: '#2e7d32', fontSize: 12, marginLeft: 6 }}>
-                    last {money(last)}
+                <div style={{ whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.3 }}>
+                  {s.name}
+                  {s.unit ? <span style={{ color: '#888', fontSize: 12 }}> ({s.unit})</span> : null}
+                </div>
+                {last > 0 ? (
+                  <div style={{ color: '#2e7d32', fontSize: 12, marginTop: 2 }}>
+                    {isSolar
+                      ? `Supply ${money(supply)}`
+                      : `Supply ${money(supply)} + Install ${money(install)} = ${money(last)}`}
                     {(s.rates || []).length > 1 ? ` · ${s.rates.length} amounts on file` : ''}
-                  </span>
+                  </div>
+                ) : (
+                  <div style={{ color: '#98a2b3', fontSize: 12, marginTop: 2 }}>
+                    No amount on file yet
+                  </div>
                 )}
               </li>
             );
@@ -115,15 +172,20 @@ function ItemAutocomplete({ value, onChange, onAutocomplete, onPick, rates, isSo
         <div style={{ marginTop: 4, fontSize: 12, color: '#5b6b7c' }}>
           Used before at:{' '}
           {others.map((r, i) => {
-            const amt = (Number(r.supplyRate) || 0) + (isSolar ? 0 : (Number(r.installationRate) || 0));
+            const supply = Number(r.supplyRate) || 0;
+            const install = Number(r.installationRate) || 0;
+            const amt = supply + (isSolar ? 0 : install);
             const where = (r.quotations || []).map((u) => u.quotationNumber).filter(Boolean).join(', ');
+            const breakdown = isSolar
+              ? `Supply ${money(supply)}`
+              : `Supply ${money(supply)} + Install ${money(install)}`;
             return (
               <button
                 key={i}
                 type="button"
                 className="btn sec sm"
                 style={{ marginRight: 4, marginBottom: 2 }}
-                title={where ? `Used on ${where}` : undefined}
+                title={`${breakdown}${where ? ` · used on ${where}` : ''}`}
                 onMouseDown={() => onPick && onPick({ ...r, useThisRate: true })}
               >
                 {money(amt)}
