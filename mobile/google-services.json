@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "1036738496162",
+    "project_id": "mep-projects",
+    "storage_bucket": "mep-projects.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1036738496162:android:af47805999d4c1e2c9b9fb",
+        "android_client_info": {
+          "package_name": "com.mepprojects.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDu4a6gm2D15XTHwuDgia35oY7-6KzZvxs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1036738496162:android:2dd0cde9a740a3aac9b9fb",
+        "android_client_info": {
+          "package_name": "com.mepprojects.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDu4a6gm2D15XTHwuDgia35oY7-6KzZvxs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
