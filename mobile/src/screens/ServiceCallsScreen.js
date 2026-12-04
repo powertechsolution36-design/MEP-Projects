@@ -230,8 +230,30 @@ function CallSheet({ call, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const engineerName = useEngineerName(call);
+
+  /*
+   * Owner report (4 Dec 2026): "in service report the information that
+   * comes filled from the AMC record like it does in the web app does
+   * not show in the app."
+   *
+   * It could not. The list endpoint returns the call without the
+   * client's machine; only GET /api/service-calls/:id adds it
+   * (serviceCallService.getServiceCall -> amcEquipment, owner request
+   * 19 Nov 2026). The phone was opening the sheet straight from the
+   * row it already had, so amcEquipment was never fetched and the
+   * report form had nothing to fill from. The website fetches the one
+   * call; so does this now.
+   */
+  const detail = useRecords(`service-call-${call ? call.id : 'none'}`, async () => {
+    if (!call) return null;
+    const res = await api.get(`/api/service-calls/${call.id}`);
+    return (res && (res.serviceCall || res)) || null;
+  }, [call ? call.id : '']);
+
   if (!call) return null;
-  const x = call;
+  /* The row is what was already on screen; the fetched record adds the
+     AMC machine and any field the list trims. Offline, the row stands. */
+  const x = { ...call, ...(detail.data || {}) };
   const r = x.report || {};
 
   /* The website's own gates (ServiceCallDetail lines 204-206, and the
@@ -394,10 +416,17 @@ function CallSheet({ call, onClose, onChanged }) {
 
 function CompleteForm({ call, editing, onClose, onDone }) {
   const r0 = (call && call.report) || {};
-  const [make, setMake] = useState(r0.make || '');
-  const [model, setModel] = useState(r0.model || '');
-  const [capacity, setCapacity] = useState(r0.capacity || '');
-  const [equipType, setEquipType] = useState(r0.type || '');
+  /* Owner request (19 Nov 2026): "Use detail from AMC/PM list of AMC
+     client to Automatically fill service report make, model and
+     capacity." The server sends the client's own machine with the call
+     (amcEquipment); it fills these four where the report has nothing
+     yet, and whatever the engineer types wins over it. Same four
+     fields, same order of preference, as the website. */
+  const amc = (call && call.amcEquipment) || {};
+  const [make, setMake] = useState(r0.make || amc.make || '');
+  const [model, setModel] = useState(r0.model || amc.model || '');
+  const [capacity, setCapacity] = useState(r0.capacity || amc.capacity || '');
+  const [equipType, setEquipType] = useState(r0.type || amc.type || '');
   const [material, setMaterial] = useState(r0.materialUsed || '');
   const [serviceType, setServiceType] = useState(r0.serviceType || defaultServiceType(call));
   const [amount, setAmount] = useState(r0.amount ? String(r0.amount) : '');
