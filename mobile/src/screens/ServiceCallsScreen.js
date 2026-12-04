@@ -518,9 +518,14 @@ function CompleteForm({ call, editing, onClose, onDone }) {
           -- so these are labels only, matching the printed report and
           the website field for field. */}
       <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
-      <Field label="Type" value={model} onChange={setModel} placeholder="AM056TNQDKH/TL" />
+      {/* Owner, 4 Dec 2026: "type = split, cassette, ductable, system =
+          VRF system, Split AC System or Ductable System ... if not filled
+          then the engineer will fill on site." The hints are his words, so
+          an engineer filling a blank one types the right kind of thing.
+          The website has no hint on these four; nothing else differs. */}
+      <Field label="Type" value={model} onChange={setModel} placeholder="Split, cassette, ductable" />
       <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="2.0 TR" />
-      <Field label="System" value={equipType} onChange={setEquipType} placeholder="Split / VRF / Chiller" />
+      <Field label="System" value={equipType} onChange={setEquipType} placeholder="VRF System, Split AC System, Ductable System" />
       <Field label="Material used" value={material} onChange={setMaterial} placeholder="Optional" />
       <Select label="Service type" value={serviceType} onChange={setServiceType}
         options={SERVICE_TYPES.map((t) => ({ key: t, label: t }))} />
