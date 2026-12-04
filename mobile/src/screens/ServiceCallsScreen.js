@@ -313,7 +313,10 @@ function CallSheet({ call, onClose, onChanged }) {
             heading: 'What was done',
             rows: [
               { label: 'Service', value: r.serviceDescription || '—' },
-              { label: 'Make / model', value: textOf(r.make, r.model, r.capacity) || '—' },
+              { label: 'Make', value: r.make || '—' },
+              { label: 'Type', value: r.model || '—' },
+              { label: 'Capacity', value: r.capacity || '—' },
+              { label: 'System', value: r.type || '—' },
               { label: 'Material used', value: r.materialUsed || '—' },
               r.gasFilled ? { label: 'Gas filled', value: textOf(r.gasType, r.gasQtyKg ? `${r.gasQtyKg} kg` : null) } : null,
               r.amount ? { label: 'Amount', value: rupees(r.amount) } : null,
@@ -509,10 +512,15 @@ function CompleteForm({ call, editing, onClose, onDone }) {
 
   return (
     <FormSheet title={editing ? 'Correct the report' : 'Complete the call'} onClose={onClose}>
+      {/* Owner request (20 Nov 2026): "In Service Record change the name
+          of Model to Type and Type to System." The stored names stay --
+          renaming report.model would break every report already written
+          -- so these are labels only, matching the printed report and
+          the website field for field. */}
       <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
-      <Field label="Model" value={model} onChange={setModel} placeholder="AM056TNQDKH/TL" />
+      <Field label="Type" value={model} onChange={setModel} placeholder="AM056TNQDKH/TL" />
       <Field label="Capacity" value={capacity} onChange={setCapacity} placeholder="2.0 TR" />
-      <Field label="Equipment type" value={equipType} onChange={setEquipType} placeholder="Split / VRF / Chiller" />
+      <Field label="System" value={equipType} onChange={setEquipType} placeholder="Split / VRF / Chiller" />
       <Field label="Material used" value={material} onChange={setMaterial} placeholder="Optional" />
       <Select label="Service type" value={serviceType} onChange={setServiceType}
         options={SERVICE_TYPES.map((t) => ({ key: t, label: t }))} />
