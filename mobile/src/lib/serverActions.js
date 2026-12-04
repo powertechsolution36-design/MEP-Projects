@@ -127,6 +127,7 @@ export const SERVER_ACTIONS = [
   { method: 'POST',   path: '/api/service-calls/complaints',                screen: 'ServiceCallsScreen', does: 'Register a complaint' },
   { method: 'POST',   path: '/api/service-calls/pm/:contractId',             screen: 'ServiceCallsScreen', does: 'Raise a PM visit' },
   { method: 'PUT',    path: '/api/service-calls/:id/assign',                 screen: 'ServiceCallsScreen', does: 'Assign the engineer' },
+  { method: 'PUT',    path: '/api/service-calls/:id/reschedule',                screen: 'ServiceCallsScreen', does: 'Move a visit that is already set to another date' },
   { method: 'PUT',    path: '/api/service-calls/:id/client',                 screen: 'ServiceCallsScreen', does: 'Correct the customer details' },
   { method: 'POST',   path: '/api/service-calls/:id/complete',               screen: 'ServiceCallsScreen', does: 'Complete a service call' },
   { method: 'PUT',    path: '/api/service-calls/:id/report',                 screen: 'ServiceCallsScreen', does: 'Correct the service report' },

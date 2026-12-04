@@ -144,6 +144,18 @@ function createServiceCallRouter(deps) {
     })
   );
 
+  // Owner request (4 Dec 2026): "in service call i want option for
+  // scheduled visit to rescheduled to next date." Separate from /assign
+  // on purpose: that one rewrites the engineer, this one only moves the
+  // date.
+  router.put(
+    '/:id/reschedule',
+    handle(async (req, res) => {
+      const serviceCall = await service.rescheduleVisit(req.params.id, req.body, req.auth, deps);
+      return res.status(200).json({ serviceCall });
+    })
+  );
+
   // Owner request (5 Nov 2026): the client's particulars can be corrected
   // after registration — a typo in a name, a wrong phone or site. Nothing
   // else about the call can be edited from here.

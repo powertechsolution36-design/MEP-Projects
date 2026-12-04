@@ -318,6 +318,12 @@ function CallSheet({ call, onClose, onChanged }) {
                 {mayManage ? (
                   <Button label="Assign the engineer" tone="plain" onPress={() => setForm('assign')} />
                 ) : null}
+                {/* Owner request (4 Dec 2026): move a visit that is already
+                    set, without going through Assign -- which would rewrite
+                    the engineer. Only shown once there is a date to move. */}
+                {mayManage && x.appointmentDate ? (
+                  <Button label="Move the visit" tone="plain" onPress={() => setForm('reschedule')} />
+                ) : null}
               </>
             ) : (
               <>
@@ -372,6 +378,9 @@ function CallSheet({ call, onClose, onChanged }) {
       ) : null}
       {form === 'assign' ? (
         <AssignForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
+      ) : null}
+      {form === 'reschedule' ? (
+        <RescheduleForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
       ) : null}
       {form === 'client' ? (
         <ClientDetailsForm call={x} onClose={() => setForm('')} onDone={() => { setForm(''); onChanged(); }} />
@@ -747,6 +756,62 @@ function AssignForm({ call, onClose, onDone }) {
       <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Assigning…' : 'Assign the call'} onPress={save} disabled={busy} />
+    </FormSheet>
+  );
+}
+
+/*
+ * Moving a visit (owner request, 4 Dec 2026). A separate call from
+ * Assign on purpose: /assign rewrites the engineer, this one sends the
+ * date alone and the server leaves the engineer where it is.
+ */
+function RescheduleForm({ call, onClose, onDone }) {
+  const dayOf = (v) => String(v).slice(0, 10);
+  const daysOn = (n) => {
+    const from = call.appointmentDate ? new Date(call.appointmentDate) : new Date();
+    const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const [date, setDate] = useState(daysOn(1));
+  const [time, setTime] = useState(call.appointmentTime || '');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async () => {
+    if (!date.trim()) return setErr('Give the new date.');
+    setErr(''); setBusy(true);
+    try {
+      await api.put(`/api/service-calls/${call.id}/reschedule`, {
+        appointmentDate: date.trim(),
+        appointmentTime: time.trim(),
+        reason: reason.trim() || undefined,
+      });
+      onDone();
+    } catch (e) { setErr((e && e.message) || 'Could not move the visit.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <FormSheet title="Move the visit" onClose={onClose} height="72%">
+      <Text style={{ ...type.small, color: colour.muted, marginBottom: 10 }}>
+        Now on {textOf(when(call.appointmentDate), call.appointmentTime) || '—'}. The engineer stays on the call.
+      </Text>
+      <Chips
+        options={[
+          { key: daysOn(1), label: 'Tomorrow' },
+          { key: daysOn(2), label: '+2 days' },
+          { key: daysOn(7), label: 'Next week' },
+        ]}
+        value={date}
+        onChange={setDate}
+      />
+      <Field label="New date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      <Field label="Reason (optional)" value={reason} onChange={setReason} placeholder="Client asked for another day" />
+      {err ? <Banner text={err} tone="danger" /> : null}
+      <Button label={busy ? 'Moving…' : 'Move the visit'} onPress={save} disabled={busy} />
     </FormSheet>
   );
 }

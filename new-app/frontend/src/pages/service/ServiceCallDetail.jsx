@@ -95,6 +95,14 @@ export default function ServiceCallDetail() {
   });
   const [assignSaving, setAssignSaving] = useState(false);
 
+  /* Moving a scheduled visit (owner request, 4 Dec 2026). Kept apart from
+     the assignment form on purpose: saving that one writes the engineer
+     too, so a manager who only wanted a new date could take the engineer
+     off the call. This sends the date alone. */
+  const [showReschedule, setShowReschedule] = useState(false);
+  const [rescheduleForm, setRescheduleForm] = useState({ appointmentDate: '', appointmentTime: '', reason: '' });
+  const [rescheduleSaving, setRescheduleSaving] = useState(false);
+
   /* Report form */
   const [reportForm, setReportForm] = useState({
     make: '',
@@ -266,6 +274,48 @@ export default function ServiceCallDetail() {
       setError(err.message);
     } finally {
       setAssignSaving(false);
+    }
+  }
+
+  /* ---- Rescheduling a visit ---- */
+
+  /** `n` days after the visit's current date, as yyyy-mm-dd. */
+  function daysOn(n) {
+    const from = sc && sc.appointmentDate ? new Date(sc.appointmentDate) : new Date();
+    const d = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()));
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function openReschedule() {
+    /* Opens on the day after the visit, which is the common case. */
+    setRescheduleForm({
+      appointmentDate: daysOn(1),
+      appointmentTime: (sc && sc.appointmentTime) || '',
+      reason: '',
+    });
+    setShowReschedule(true);
+  }
+
+  async function handleReschedule(e) {
+    e.preventDefault();
+    setRescheduleSaving(true);
+    setError(null);
+    try {
+      await apiRequest(`/api/service-calls/${id}/reschedule`, {
+        method: 'PUT',
+        body: {
+          appointmentDate: rescheduleForm.appointmentDate,
+          appointmentTime: rescheduleForm.appointmentTime,
+          reason: rescheduleForm.reason || undefined,
+        },
+      });
+      setShowReschedule(false);
+      await reload();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRescheduleSaving(false);
     }
   }
 
@@ -545,6 +595,74 @@ export default function ServiceCallDetail() {
           )}
         </div>
       )}
+      {/* ---- Move the visit (owner request, 4 Dec 2026) ---- */}
+      {canManage && !isCompleted && sc.appointmentDate && (
+        <div className="panel">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3>Visit Date</h3>
+            <button className="btn sec sm" onClick={() => (showReschedule ? setShowReschedule(false) : openReschedule())}>
+              {showReschedule ? 'Cancel' : 'Reschedule'}
+            </button>
+          </div>
+          <p style={{ margin: '4px 0 0' }}>
+            <strong>Now on:</strong> {fmtDate(sc.appointmentDate)}{sc.appointmentTime ? ` at ${sc.appointmentTime}` : ''}
+          </p>
+          {showReschedule && (
+            <form onSubmit={handleReschedule} style={{ marginTop: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                {[['Tomorrow', 1], ['+2 days', 2], ['Next week', 7]].map(([label, n]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className="btn sec sm"
+                    onClick={() => setRescheduleForm(prev => ({ ...prev, appointmentDate: daysOn(n) }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="form-grid">
+                <div className="filter-field">
+                  <label>New Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={rescheduleForm.appointmentDate}
+                    onChange={e => setRescheduleForm(prev => ({ ...prev, appointmentDate: e.target.value }))}
+                  />
+                </div>
+                <div className="filter-field">
+                  <label>Time</label>
+                  <input
+                    type="time"
+                    value={rescheduleForm.appointmentTime}
+                    onChange={e => setRescheduleForm(prev => ({ ...prev, appointmentTime: e.target.value }))}
+                  />
+                </div>
+                <div className="filter-field">
+                  <label>Reason (optional)</label>
+                  <input
+                    type="text"
+                    maxLength={200}
+                    placeholder="Client asked for another day"
+                    value={rescheduleForm.reason}
+                    onChange={e => setRescheduleForm(prev => ({ ...prev, reason: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="modal-actions" style={{ justifyContent: 'flex-start' }}>
+                <button type="submit" className="btn pri sm" disabled={rescheduleSaving}>
+                  {rescheduleSaving ? 'Moving...' : 'Move Visit'}
+                </button>
+              </div>
+              <p className="muted" style={{ marginTop: 6, fontSize: 12 }}>
+                The engineer stays on the call. They and the office are notified of the new date.
+              </p>
+            </form>
+          )}
+        </div>
+      )}
+
       {!canManage && sc.engineerId && (
         <div className="panel">
           <h3>Assigned Engineer</h3>

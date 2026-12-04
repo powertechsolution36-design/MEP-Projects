@@ -983,6 +983,113 @@ async function assignEngineer(id, input, actorAuth, deps) {
   return updated;
 }
 
+/* ================= Rescheduling a visit ================= */
+
+/**
+ * Owner request (4 Dec 2026): "in service call i want option for scheduled
+ * visit to rescheduled to next date."
+ *
+ * Moving a visit was only possible through assignEngineer, which is the
+ * wrong tool for it: that call rewrites engineerId unconditionally, so a
+ * manager who opened Reassign only to change the date and left the engineer
+ * box alone would take the engineer off the call. This does one thing --
+ * the date, and the time if one is given -- and never touches the engineer.
+ *
+ * Owner decisions, same day:
+ *   - the old date is not kept; the appointment is simply moved;
+ *   - managers only, the same roles that may assign (admin, service_mgr);
+ *   - the quick choices (tomorrow, +2 days, next week) are worked out in
+ *     the browser and arrive here as an ordinary date, so there is one
+ *     rule about what a valid new date is, not four.
+ *
+ * Only a visit that HAS a date can be moved. A call with no appointment yet
+ * is not being rescheduled, it is being scheduled, and that is Assign.
+ */
+async function rescheduleVisit(id, input, actorAuth, deps) {
+  assertCompanyContext(actorAuth);
+  assertCanManageServiceCalls(actorAuth, 'reschedule a Service Call visit');
+
+  const serviceCall = await deps.serviceCallRepo.findById(actorAuth.companyId, id);
+  if (!serviceCall) throw new ServiceError('Service Call not found.', 'NOT_FOUND', 404);
+  if (serviceCall.status === 'Completed') {
+    throw new ServiceError('A Completed Service Call cannot be rescheduled.', 'INVALID_STATUS_TRANSITION', 400);
+  }
+  if (!serviceCall.appointmentDate) {
+    throw new ServiceError(
+      'This Service Call has no visit date yet. Assign an engineer and a date first.',
+      'NOT_SCHEDULED',
+      400
+    );
+  }
+
+  const raw = input && (input.appointmentDate || input.date);
+  if (!raw) throw new ServiceError('A new visit date is required.', 'VALIDATION_ERROR', 400);
+  const appointmentDate = new Date(raw);
+  if (Number.isNaN(appointmentDate.getTime())) {
+    throw new ServiceError('That is not a date.', 'VALIDATION_ERROR', 400);
+  }
+
+  const was = dayKeyUTC(serviceCall.appointmentDate);
+  const now = dayKeyUTC(appointmentDate);
+  /* The time is kept unless a new one is given, so moving the day alone
+     does not quietly wipe "10:30" off the call. */
+  const appointmentTime = input && (input.appointmentTime !== undefined || input.time !== undefined)
+    ? String((input.appointmentTime !== undefined ? input.appointmentTime : input.time) || '')
+    : (serviceCall.appointmentTime || '');
+
+  if (was === now && appointmentTime === (serviceCall.appointmentTime || '')) {
+    throw new ServiceError('That is the date the visit is already on.', 'VALIDATION_ERROR', 400);
+  }
+
+  const reason = input && typeof input.reason === 'string' ? input.reason.trim().slice(0, 200) : '';
+
+  const updated = await deps.withTransaction(deps, async (txnDeps) => {
+    const { session } = txnDeps;
+    /* A date always means Scheduled -- the same rule assignEngineer
+       follows -- so a call that was merely Assigned catches up. */
+    const patched = await txnDeps.serviceCallRepo.update(
+      actorAuth.companyId,
+      id,
+      { appointmentDate, appointmentTime, status: 'Scheduled' },
+      session
+    );
+    const when = `${now}${appointmentTime ? ` ${appointmentTime}` : ''}`;
+    await txnDeps.notificationRepo.create(
+      {
+        companyId: actorAuth.companyId,
+        text: `Visit moved: PSC-${serviceCall.complaintNumber} (${serviceCall.customer}) ${was} -> ${when}`
+          + (reason ? ` — ${reason}` : ''),
+        date: todayDate(),
+        targetRoles: ['admin', 'service_mgr'],
+        readByUserIds: [],
+        /* The engineer whose day just changed is told on their phone.
+           Nobody is named when the call has no engineer on it yet. */
+        push: serviceCall.engineerId
+          ? { userIds: [String(serviceCall.engineerId)], roles: ['admin', 'service_mgr'], path: `/service-calls/${id}` }
+          : { roles: ['admin', 'service_mgr'], path: `/service-calls/${id}` },
+      },
+      session
+    );
+    return patched;
+  });
+
+  /* The client's own app, after the move is safely saved -- never inside
+     the transaction, for the reason assignEngineer gives. */
+  await portalPush.notifyClient(
+    'visit_arranged',
+    {
+      companyId: actorAuth.companyId,
+      contractId: serviceCall.contractId,
+      complaintId: String(id),
+      complaintNumber: serviceCall.complaintNumber,
+      appointmentText: `${now}${appointmentTime ? ` at ${appointmentTime}` : ''}`,
+    },
+    deps
+  );
+
+  return updated;
+}
+
 /* ================= Report draft ================= */
 
 /**
@@ -1340,6 +1447,7 @@ module.exports = {
   getOpenServiceCalls,
   exportServiceCallsCsv,
   assignEngineer,
+  rescheduleVisit,
   editServiceCallClient,
   saveReportDraft,
   completeServiceCall,
