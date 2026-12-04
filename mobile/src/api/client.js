@@ -73,4 +73,8 @@ export const api = {
   put: (p, b, o) => request('PUT', p, b, o),
   patch: (p, b, o) => request('PATCH', p, b, o),
   del: (p, o) => request('DELETE', p, undefined, o),
+  /* DELETE that carries a body. Only /api/push-devices needs it: the
+     server identifies the phone by the token in the body, not by a
+     path segment. */
+  delBody: (p, b, o) => request('DELETE', p, b, o),
 };

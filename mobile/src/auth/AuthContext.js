@@ -11,6 +11,7 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, setToken, onSignedOut } from '../api/client';
 import { clearCache } from '../api/cache';
+import * as push from '../lib/push';
 
 const TOKEN_KEY = 'mep.token';
 const USER_KEY = 'mep.user';
@@ -26,6 +27,10 @@ export function AuthProvider({ children }) {
   const [error, setError] = useState('');
 
   const signOut = useCallback(async () => {
+    /* While the session is still valid, so the call is authenticated.
+       push.unregister() never throws, so a phone that cannot reach the
+       server still signs out. */
+    await push.unregister();
     setToken(null);
     setTokenState(null);
     setUser(null);
@@ -54,6 +59,7 @@ export function AuthProvider({ children }) {
             setUser(me.user);
             await AsyncStorage.setItem(USER_KEY, JSON.stringify(me.user));
           }
+          push.register();
         } catch (err) {
           /* offline: keep the cached user, the API layer signs out on 401 */
           if (!err.offline && err.status === 401) await signOut();
@@ -81,6 +87,10 @@ export function AuthProvider({ children }) {
       setUser(me.user);
       await AsyncStorage.setItem(USER_KEY, JSON.stringify(me.user));
     }
+    /* Android notifications. Asking for permission and registering the
+       token must never hold up or fail a sign-in, so this is not
+       awaited for its result and cannot throw. */
+    push.register();
   }, []);
 
   const value = useMemo(

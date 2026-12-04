@@ -22,7 +22,7 @@ const ROUTES_DIR = path.join(root, '../new-app/backend/src/routes');
  * of its own that edits and deletes, so its writes are audited like the
  * rest.
  */
-const SKIP = new Set(['portal', 'public', 'push', 'auth', 'formDraft', 'notification', 'dashboard']);
+const SKIP = new Set(['portal', 'public', 'auth', 'formDraft', 'notification', 'dashboard']);
 
 /* routerFile -> the path segment it is mounted at */
 const MOUNT = {
@@ -32,6 +32,7 @@ const MOUNT = {
   paymentTermTemplate: 'payment-term-templates', project: 'projects', quotation: 'quotations',
   quotationTemplate: 'quotation-templates', salesOrder: 'sales-orders', serviceCall: 'service-calls',
   subscription: 'subscriptions', user: 'users', itemName: 'item-names',
+  push: 'push-devices',
 };
 
 /** A path as segments, with every parameter reduced to ':' so
@@ -83,9 +84,9 @@ const callsByFile = {};
     else if (e.name.endsWith('.js')) {
       const src = fs.readFileSync(p, 'utf8');
       const list = [];
-      for (const m of src.matchAll(/api\.(post|put|patch|del)\(\s*[`'"]([^`'"]+)/g)) {
+      for (const m of src.matchAll(/api\.(post|put|patch|delBody|del)\(\s*[`'"]([^`'"]+)/g)) {
         list.push({
-          method: m[1] === 'del' ? 'DELETE' : m[1].toUpperCase(),
+          method: m[1].startsWith('del') ? 'DELETE' : m[1].toUpperCase(),
           shape: shape(m[2]),
           raw: m[2],
         });
@@ -97,8 +98,8 @@ const callsByFile = {};
       /* Methods used anywhere in the file, including calls whose URL is
          built from a variable rather than written out. */
       const methods = new Set(
-        [...src.matchAll(/api\.(post|put|patch|del)\(/g)]
-          .map((m) => (m[1] === 'del' ? 'DELETE' : m[1].toUpperCase()))
+        [...src.matchAll(/api\.(post|put|patch|delBody|del)\(/g)]
+          .map((m) => (m[1].startsWith('del') ? 'DELETE' : m[1].toUpperCase()))
       );
       callsByFile[path.basename(p, '.js')] = { list, frags, methods, src };
     }

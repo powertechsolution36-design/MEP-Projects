@@ -3,9 +3,10 @@
  * placement table -- not hand-written per role. Adding a menu item on
  * the website and running `npm run menu` is enough to make it appear.
  */
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import * as push from '../lib/push';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
@@ -172,8 +173,26 @@ function Tabs() {
 }
 
 export default function RootNavigator() {
+  const { role } = useAuth();
+  const navRef = useRef(null);
+
+  /* Tapping an Android notification opens the screen it is about.
+     Only this login's own menu is searched, so a notification can
+     never open a screen this role is not allowed to see. */
+  useEffect(() => {
+    if (!role) return undefined;
+    const go = (path) => {
+      const target = push.resolveTarget(path, menuForRole(role));
+      if (target && navRef.current) navRef.current.navigate('Screen', target);
+    };
+    /* A tap that started the app from cold arrives before any
+       listener could have been attached, so it is asked for. */
+    push.pathFromColdStart().then((p) => { if (p) go(p); });
+    return push.onNotificationTapped(go);
+  }, [role]);
+
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen

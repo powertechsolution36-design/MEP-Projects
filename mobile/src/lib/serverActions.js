@@ -69,6 +69,11 @@ export const SERVER_ACTIONS = [
   { method: 'PATCH',  path: '/api/item-names/:id',                          screen: 'ItemsScreen',      does: 'Correct an item: name, unit, section' },
   { method: 'DELETE', path: '/api/item-names/:id',                          screen: 'ItemsScreen',      does: 'Remove an item from the list' },
 
+  /* Android notifications. Not a screen: src/lib/push.js makes these,
+     from AuthContext, as the person signs in and out. */
+  { method: 'POST',   path: '/api/push-devices',                              screen: 'push',             does: 'Tell the server this phone should get this user\'s notifications' },
+  { method: 'DELETE', path: '/api/push-devices',                              screen: 'push',             does: 'Stop this phone getting them when the person signs out' },
+
   // --- Projects ---
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/tick',          screen: 'ProjectsScreen',   does: 'Tick a checklist point' },
   { method: 'PATCH',  path: '/api/projects/:id/checklist/:i/remark',        screen: 'ProjectsScreen',   does: 'Write a checklist remark' },
