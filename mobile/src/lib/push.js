@@ -70,7 +70,17 @@ let current = null;   // the token this phone last registered
  */
 export async function register() {
   try {
-    if (!Device.isDevice) return { ok: false, reason: 'simulator' };
+    /*
+     * An iOS simulator genuinely cannot be given a push token. An
+     * Android emulator can, as long as its system image carries Google
+     * Play services -- which is how the app gets tested without a phone
+     * in hand. Blocking both was too broad; only the one that cannot
+     * work is refused, and an emulator without Play services simply
+     * fails at getExpoPushTokenAsync below and is reported, not hidden.
+     */
+    if (!Device.isDevice && Platform.OS !== 'android') {
+      return { ok: false, reason: 'simulator' };
+    }
     await ensureChannel();
 
     const existing = await Notifications.getPermissionsAsync();
