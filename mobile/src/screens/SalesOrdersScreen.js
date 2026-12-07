@@ -290,11 +290,29 @@ function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
   const [milestones, setMilestones] = useState(
     (o.milestones || o.paymentMilestones || []).map((m) => ({
       description: m.description || '', amount: m.amount !== undefined ? String(m.amount) : '',
+      /* Owner request (18 Nov 2026), on the website since: "on which
+         checklists the each remaining payment will be taken it should be
+         as a dropdown option in sales order." The phone was dropping this
+         on the floor -- it sent description and amount only, so an order
+         raised from the phone tied none of its money to the work. */
+      checklistPointIndex: m.checklistPointIndex === undefined ? null : m.checklistPointIndex,
     }))
   );
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [fromLead, setFromLead] = useState('');
+
+  /* The checklist a project of this division will be created with --
+     the division's template if it has one, the standard points
+     otherwise. No project exists yet, which is why the form asks the
+     server rather than reading one. Refetched when the division
+     changes, as on the website. */
+  const checklist = useRecords(`so-points-${division || ''}`, async () => {
+    if (!division) return [];
+    const r = await api.get(`/api/checklist-templates/standard?division=${encodeURIComponent(division)}`);
+    return (r && r.points && r.points.items) || [];
+  }, [division]);
+  const points = checklist.data || [];
 
   /* Raised from a lead: fill what the lead knows, exactly as the website's
      SalesOrderCreate does with ?enquiryId=. */
@@ -333,7 +351,14 @@ function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
       termsAndConditions: termsAndConditions.trim(),
       paymentMilestones: milestones
         .filter((m) => (m.description || '').trim())
-        .map((m) => ({ description: m.description.trim(), amount: Number(m.amount) || 0 })),
+        .map((m, i) => ({
+          description: m.description.trim(),
+          amount: Number(m.amount) || 0,
+          /* The advance is taken against the order itself, never a point
+             of work -- the website sends null for the first one too. */
+          checklistPointIndex: i === 0 ? null
+            : (m.checklistPointIndex === '' || m.checklistPointIndex === undefined ? null : m.checklistPointIndex),
+        })),
     };
     /* The lead this order came from, so the server can mark it Won. */
     if (mode === 'new' && enquiryId) body.enquiryId = enquiryId;
@@ -373,12 +398,36 @@ function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
       ) : null}
       <Rows label="Payment milestones" rows={milestones} onChange={setMilestones}
         blank={{ description: '', amount: '' }} addLabel="Add a milestone"
-        render={(row, set) => (
+        render={(row, set, i) => (
           <>
             <Field label="Stage" value={row.description} onChange={set('description')} placeholder="Advance with the order" />
             <Field label="Amount" value={row.amount} onChange={set('amount')} keyboard="numeric" />
+            {i === 0 ? (
+              <Text style={styles.pointNote}>Taken on the order itself, not at a point of work.</Text>
+            ) : (
+              <Select
+                label="Taken at"
+                value={row.checklistPointIndex === null || row.checklistPointIndex === undefined
+                  ? '' : String(row.checklistPointIndex)}
+                onChange={(v) => set('checklistPointIndex')(v === '' ? null : Number(v))}
+                placeholder={
+                  !division ? 'Choose a division first'
+                    : checklist.loading ? 'Loading the checklist…'
+                      : points.length ? 'Not tied to a point' : 'This division has no checklist'
+                }
+                options={[
+                  { key: '', label: 'Not tied to a point' },
+                  ...points.map((pt) => ({ key: String(pt.index), label: `${pt.index + 1}. ${pt.text}` })),
+                ]}
+              />
+            )}
           </>
         )} />
+      <Text style={styles.pointNote}>
+        {division
+          ? `Tick and sign off that point on the project and the money goes to Finance by itself. ${points.length} point${points.length === 1 ? '' : 's'} to choose from.`
+          : 'Choose a division and the checklist points appear here.'}
+      </Text>
       <Field label="Crucial points" value={crucialPoints} onChange={setCrucial} multiline />
       <Field label="Terms and conditions" value={termsAndConditions} onChange={setTerms} multiline />
       {err ? <Banner text={err} tone="danger" /> : null}
@@ -390,6 +439,7 @@ function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
 
 const styles = StyleSheet.create({
   leadNote: { ...type.small, color: colour.muted, lineHeight: 19 },
+  pointNote: { ...type.tiny, color: colour.muted, lineHeight: 17 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },
