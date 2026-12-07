@@ -33,6 +33,29 @@ export default function PaymentsScreen() {
   const [status, setStatus] = useState('Pending');
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState(false);
+  /*
+   * Owner report (7 Dec 2026): "in my mobile app i can still see the
+   * payment without completing milestone."
+   *
+   * The payments themselves are right: salesOrderCascade writes one
+   * Pending payment per milestone the day the order is made, and tells
+   * finance so. The website then shows them the way the office reads
+   * them -- Pending split into what was added here and what came off a
+   * sales order, one collapsed line per order, and a mark on any
+   * milestone a project manager has raised. The phone showed a flat
+   * list instead, so one job appeared three times and every stage
+   * looked due today.
+   *
+   * This is the website's own arrangement, with one addition the owner
+   * asked for the same day: a stage nobody has raised says so.
+   */
+  const [pendingTab, setPendingTab] = useState('manual');   // the website's default
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const toggleGroup = (key) => setOpenGroups((prev) => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
 
   const state = useRecords('payments', async () => {
     const r = await api.get('/api/payments');
@@ -67,20 +90,103 @@ export default function PaymentsScreen() {
     });
   }, [all, status, q]);
 
+  /* A payment belongs to a sales order when it came off one of its
+     milestones; everything else was raised on this screen. The website
+     splits the pending pile the same way, and only the pending pile. */
+  const onPending = status === 'Pending';
+  const pendingManual = useMemo(() => (onPending ? rows.filter((p) => !p.salesOrderId) : []), [rows, onPending]);
+  const pendingOrders = useMemo(() => (onPending ? rows.filter((p) => p.salesOrderId) : []), [rows, onPending]);
+  const shownPending = pendingTab === 'orders' ? pendingOrders : pendingManual;
+
+  /* One line per sales order, its stages underneath when it is opened.
+     A job with three stages was three rows of the same name. */
+  const orderGroups = useMemo(() => {
+    const byOrder = new Map();
+    for (const p of shownPending) {
+      const key = String(p.salesOrderId || p.id);
+      if (!byOrder.has(key)) {
+        byOrder.set(key, {
+          key, name: p.projectOrReference, orderNumber: p.orderNumber,
+          person: p.personName, phone: p.phone, rows: [],
+        });
+      }
+      byOrder.get(key).rows.push(p);
+    }
+    const out = [];
+    for (const g of byOrder.values()) {
+      g.amount = g.rows.reduce((a, p) => a + (p.amount || 0), 0);
+      g.received = g.rows.reduce((a, p) => a + paid(p), 0);
+      g.balance = g.rows.reduce((a, p) => a + outstanding(p), 0);
+      g.raised = g.rows.some((x) => x.raisedToFinance);
+      out.push(g);
+    }
+    return out;
+  }, [shownPending]);
+
+  /* What the list actually draws. Off the Pending tab nothing is
+     grouped -- the website does not group there either. */
+  const display = useMemo(() => {
+    if (!onPending) return rows.map((p) => ({ type: 'row', p }));
+    if (pendingTab !== 'orders') return shownPending.map((p) => ({ type: 'row', p }));
+    return orderGroups.flatMap((g) => [
+      { type: 'group', g },
+      ...(openGroups.has(g.key) ? g.rows.map((p) => ({ type: 'row', p, inGroup: true })) : []),
+    ]);
+  }, [onPending, rows, pendingTab, shownPending, orderGroups, openGroups]);
+
+  /* The website puts a banner above the table so a collection request
+     cannot be missed. */
+  const raised = useMemo(
+    () => all.filter((p) => p.status === 'Pending' && p.raisedToFinance),
+    [all]
+  );
+
   const owed = useMemo(
-    () => rows.filter((p) => p.status === 'Pending').reduce((s, p) => s + outstanding(p), 0),
-    [rows]
+    () => (onPending ? shownPending : rows)
+      .filter((p) => p.status === 'Pending')
+      .reduce((s, p) => s + outstanding(p), 0),
+    [rows, shownPending, onPending]
   );
 
   return (
     <>
       <RecordList
         state={state}
-        rows={rows}
-        noun="payment"
-        keyOf={(p) => String(p.id)}
+        rows={display}
+        count={onPending && pendingTab === 'orders' ? orderGroups.length : (onPending ? shownPending.length : rows.length)}
+        noun={onPending && pendingTab === 'orders' ? 'sales order' : 'payment'}
+        plural={onPending && pendingTab === 'orders' ? 'sales orders' : 'payments'}
+        keyOf={(e) => (e.type === 'group' ? `g-${e.g.key}` : String(e.p.id))}
         search={{ value: q, onChange: setQ, placeholder: 'Search reference, person or phone' }}
-        filters={<Chips options={tabs} value={status} onChange={setStatus} />}
+        emptyTitle={
+          onPending
+            ? (pendingTab === 'orders'
+              ? 'No sales order payment is pending.'
+              : 'Nothing pending here. Excellent!')
+            : undefined
+        }
+        filters={
+          <>
+            <Chips options={tabs} value={status} onChange={setStatus} />
+            {onPending ? (
+              <Chips
+                options={[
+                  { key: 'manual', label: 'Added here', count: pendingManual.length },
+                  { key: 'orders', label: 'Sales Order', count: pendingOrders.length },
+                ]}
+                value={pendingTab}
+                onChange={setPendingTab}
+                style={{ marginTop: 8 }}
+              />
+            ) : null}
+            {onPending && raised.length ? (
+              <Banner
+                tone="danger"
+                text={`${raised.length} stage${raised.length === 1 ? '' : 's'} raised by a project manager — collection requested`}
+              />
+            ) : null}
+          </>
+        }
         countSuffix={owed ? ` · ${money(owed)} outstanding` : ''}
         footer={
           mayEdit ? (
@@ -89,15 +195,62 @@ export default function PaymentsScreen() {
             </Pressable>
           ) : null
         }
-        renderItem={({ item: p }) => {
+        renderItem={({ item: entry }) => {
+          /* One line for the whole sales order; its stages appear under
+             it when it is opened, as the website does. */
+          if (entry.type === 'group') {
+            const g = entry.g;
+            const isOpen = openGroups.has(g.key);
+            return (
+              <Card style={styles.row} onPress={() => toggleGroup(g.key)}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.name} numberOfLines={2}>
+                    {isOpen ? '▾ ' : '▸ '}{g.name || 'Sales order'}
+                  </Text>
+                  <Text style={styles.note} numberOfLines={1}>
+                    {textOf(g.orderNumber ? `SO-${g.orderNumber}` : null, g.person, g.phone)}
+                  </Text>
+                  <View style={styles.pills}>
+                    <Pill label={`${g.rows.length} stage${g.rows.length === 1 ? '' : 's'} pending`} tone="muted" />
+                    {g.raised ? <Pill label="Raised to finance" tone="danger" /> : null}
+                    {g.received ? <Pill label={`${money(g.received)} in`} tone="ok" /> : null}
+                  </View>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={styles.amount}>{money(g.balance)}</Text>
+                  <Text style={styles.unit}>due</Text>
+                </View>
+              </Card>
+            );
+          }
+
+          const p = entry.p;
           const left = outstanding(p);
+          const r = p.raisedToFinance;
           return (
-            <Card style={styles.row} onPress={() => setOpen(p)}>
+            <Card style={[styles.row, entry.inGroup && styles.stage]} onPress={() => setOpen(p)}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={styles.name} numberOfLines={2}>{p.projectOrReference || 'Payment'}</Text>
-                <Text style={styles.note} numberOfLines={1}>{textOf(p.personName, p.phone)}</Text>
+                <Text style={styles.name} numberOfLines={2}>
+                  {entry.inGroup ? (p.remark || 'Stage') : (p.projectOrReference || 'Payment')}
+                </Text>
+                <Text style={styles.note} numberOfLines={1}>
+                  {entry.inGroup
+                    ? (r
+                      ? `Raised by ${r.raisedByName || r.raisedByRole || '—'}${r.collectByDate ? ` · collect by ${when(r.collectByDate)}` : ''}`
+                      : '')
+                    : textOf(p.personName, p.phone)}
+                </Text>
                 <View style={styles.pills}>
-                  <Pill label={p.status || 'Pending'} tone={toneFor(p.status)} />
+                  {!entry.inGroup ? <Pill label={p.status || 'Pending'} tone={toneFor(p.status)} /> : null}
+                  {/* Owner request (7 Dec 2026): say which stages nobody
+                      has raised, so it is plain which money is actually
+                      being asked for. A payment typed in on this screen
+                      has no milestone behind it, so it says nothing. */}
+                  {p.status === 'Pending' && p.salesOrderId ? (
+                    r
+                      ? <Pill label={r.priority === 'Urgent' ? 'Raised · URGENT' : 'Raised to finance'} tone="danger" />
+                      : <Pill label="Milestone not reached" tone="muted" />
+                  ) : null}
                   {p.nextCallDate && p.status === 'Pending' ? (
                     <Pill label={`Call ${due(p.nextCallDate)}`} tone={isOverdue(p.nextCallDate) ? 'danger' : 'muted'} />
                   ) : null}
@@ -564,6 +717,9 @@ function LostForm({ payment, onClose, onDone }) {
 
 const styles = StyleSheet.create({
   statusNote: { ...type.small, color: colour.muted, lineHeight: 19, paddingHorizontal: 2, paddingBottom: 2 },
+  /* A stage sits inset under its sales order, so the eye can see it
+     belongs to the line above. */
+  stage: { marginLeft: 16 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { ...type.body, color: colour.text, fontWeight: '600' },
   note: { ...type.tiny, color: colour.muted },

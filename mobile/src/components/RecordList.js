@@ -70,11 +70,15 @@ export function pluralise(noun) {
 export function RecordList({
   state, rows, keyOf, renderItem, search, filters, noun = 'record',
   plural: pluralProp, emptyTitle, emptyNote, loadingLabel, footer, countSuffix = '',
+  /* Normally every row is one record, so the count is the row count.
+     The payments list draws a sales order and its stages as separate
+     rows, so it says how many records those rows stand for. */
+  count,
 }) {
   const many = pluralProp || pluralise(noun);
   if (state.loading) return <Loading label={loadingLabel || `Loading ${many}`} />;
 
-  const n = rows.length;
+  const n = count === undefined ? rows.length : count;
   const plural = n === 1 ? noun : many;
 
   return (
