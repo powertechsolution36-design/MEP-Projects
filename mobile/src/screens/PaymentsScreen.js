@@ -62,7 +62,15 @@ export default function PaymentsScreen() {
     return (r && (r.payments || r.rows)) || [];
   });
 
-  const all = state.data || [];
+  const everything = state.data || [];
+  /* Owner decision (7 Dec 2026): "it should only be seen after the
+     checklist milestone is completed." A milestone taken at a checklist
+     point is left out until that point is ticked and signed off -- the
+     moment the app raises it to Finance by itself. The server marks
+     those `awaitingMilestone`; the records stay in the payload, so the
+     outstanding figure still counts the money that is coming. */
+  const waiting = useMemo(() => everything.filter((p) => p.awaitingMilestone), [everything]);
+  const all = useMemo(() => everything.filter((p) => !p.awaitingMilestone), [everything]);
 
   const tabs = useMemo(() => {
     const c = {};
@@ -179,6 +187,11 @@ export default function PaymentsScreen() {
                 style={{ marginTop: 8 }}
               />
             ) : null}
+            {onPending && waiting.length ? (
+              <Banner
+                text={`${waiting.length} milestone${waiting.length === 1 ? '' : 's'} not shown — the checklist point each is taken at has not been signed off yet.`}
+              />
+            ) : null}
             {onPending && raised.length ? (
               <Banner
                 tone="danger"
@@ -242,14 +255,11 @@ export default function PaymentsScreen() {
                 </Text>
                 <View style={styles.pills}>
                   {!entry.inGroup ? <Pill label={p.status || 'Pending'} tone={toneFor(p.status)} /> : null}
-                  {/* Owner request (7 Dec 2026): say which stages nobody
-                      has raised, so it is plain which money is actually
-                      being asked for. A payment typed in on this screen
-                      has no milestone behind it, so it says nothing. */}
-                  {p.status === 'Pending' && p.salesOrderId ? (
-                    r
-                      ? <Pill label={r.priority === 'Urgent' ? 'Raised · URGENT' : 'Raised to finance'} tone="danger" />
-                      : <Pill label="Milestone not reached" tone="muted" />
+                  {/* A stage whose point is not signed off is not drawn at
+                      all (owner decision, 7 Dec 2026), so the only mark
+                      left to make is on one that HAS been raised. */}
+                  {p.status === 'Pending' && p.salesOrderId && r ? (
+                    <Pill label={r.priority === 'Urgent' ? 'Raised · URGENT' : 'Raised to finance'} tone="danger" />
                   ) : null}
                   {p.nextCallDate && p.status === 'Pending' ? (
                     <Pill label={`Call ${due(p.nextCallDate)}`} tone={isOverdue(p.nextCallDate) ? 'danger' : 'muted'} />

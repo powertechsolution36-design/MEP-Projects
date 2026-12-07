@@ -155,7 +155,31 @@ async function getPayment(id, actorAuth, deps) {
  * falls back to the stored role, then to an empty string — never to an id,
  * which would leak an internal identifier onto the screen.
  */
-function enrichPaymentForDisplay(payment, { orderNumberById, nameById, projectNameById }) {
+/*
+ * Owner decision (7 Dec 2026): "it should only be seen after the checklist
+ * milestone is completed" -- on the website and the phone alike.
+ *
+ * A milestone that names a checklist point is earned by that point being
+ * ticked and signed off; projectService.releaseLinkedMilestones then raises
+ * it to Finance by itself. So "the point is not signed off yet" and "nobody
+ * has raised it" are the same statement, and no project needs reading here.
+ *
+ * Only a milestone that NAMES a point waits. The advance is taken against
+ * the order itself and names none, and a milestone left untied has to be
+ * raised by hand -- hiding either would put money permanently out of sight.
+ * Anything part-paid, received or written off stays visible whatever its
+ * point says: money that has moved is never hidden.
+ */
+function awaitsItsMilestone(payment, pointOfMilestone) {
+  if (!payment.salesOrderId) return false;
+  if (payment.status !== 'Pending') return false;
+  if (payment.raisedToFinance) return false;
+  if (computeReceived(payment) > 0) return false;
+  const point = pointOfMilestone(payment);
+  return point !== null && point !== undefined;
+}
+
+function enrichPaymentForDisplay(payment, { orderNumberById, nameById, projectNameById, pointOfMilestone }) {
   const out = { ...payment };
   out.orderNumber = payment.salesOrderId ? orderNumberById.get(String(payment.salesOrderId)) || null : null;
   /*
@@ -189,6 +213,10 @@ function enrichPaymentForDisplay(payment, { orderNumberById, nameById, projectNa
       raisedByName: (r.raisedByUserId && nameById.get(String(r.raisedByUserId))) || r.raisedByRole || '',
     };
   }
+  /* True while the work this milestone is taken at has not been signed
+     off. The screens leave such a row out of the pending list; the
+     record is still here, so totals and exports are unchanged. */
+  if (pointOfMilestone) out.awaitingMilestone = awaitsItsMilestone(payment, pointOfMilestone);
   return out;
 }
 
@@ -198,10 +226,26 @@ async function buildPaymentLookups(companyId, deps) {
     deps.salesOrderRepo && deps.salesOrderRepo.listByCompany ? deps.salesOrderRepo.listByCompany(companyId) : [],
     deps.userRepoForEnquiry && deps.userRepoForEnquiry.listByCompany ? deps.userRepoForEnquiry.listByCompany(companyId) : [],
   ]);
+  /* Which checklist point each milestone of each order is taken at, as
+     the order agreed it (SalesOrder.paymentMilestones[i].checklistPointIndex). */
+  const pointByKey = new Map();
+  for (const so of salesOrders) {
+    (so.paymentMilestones || []).forEach((m, i) => {
+      const raw = m && m.checklistPointIndex;
+      pointByKey.set(`${String(so.id)}#${i}`, raw === undefined ? null : raw);
+    });
+  }
   return {
     orderNumberById: new Map(salesOrders.map((s) => [String(s.id), s.orderNumber])),
     projectNameById: new Map(salesOrders.map((s) => [String(s.id), s.projectName])),
     nameById: new Map(users.map((u) => [String(u.id), u.name])),
+    pointOfMilestone: (payment) => {
+      if (!payment.salesOrderId) return null;
+      const i = Number(payment.milestoneIndex);
+      if (!Number.isInteger(i)) return null;
+      const v = pointByKey.get(`${String(payment.salesOrderId)}#${i}`);
+      return v === undefined ? null : v;
+    },
   };
 }
 

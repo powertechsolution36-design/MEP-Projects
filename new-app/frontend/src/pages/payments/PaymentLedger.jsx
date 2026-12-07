@@ -141,7 +141,19 @@ export default function PaymentLedger() {
     return words.every((w) => blob.includes(w));
   }
 
-  const filtered = payments.filter(matches);
+  /* Owner decision (7 Dec 2026): "it should only be seen after the
+     checklist milestone is completed." A milestone taken at a checklist
+     point stays out of the pending list until that point is ticked and
+     signed off -- which is the moment the app raises it to Finance by
+     itself (projectService.releaseLinkedMilestones). The server works
+     out which those are and marks them `awaitingMilestone`.
+
+     The record is only hidden from the list. It is still in `payments`,
+     so Billed, Collected and Outstanding are unchanged and the money
+     coming is not quietly written off the books. */
+  const waiting = payments.filter((p) => p.awaitingMilestone);
+  const visible = payments.filter((p) => !p.awaitingMilestone);
+  const filtered = visible.filter(matches);
   // PWA FACT (index.html:3721): milestones a PM has raised sort to the top.
   const pending = filtered
     .filter(p => p.status === 'Pending')
@@ -167,7 +179,7 @@ export default function PaymentLedger() {
      nobody is collecting, so it is left out of Billed and Outstanding —
      counting it would have the cards state a debt that has been given up
      on. It is counted in its own panel below instead. */
-  const live = payments.filter((p) => p.status !== 'Lost');
+  const live = payments.filter((p) => p.status !== 'Lost');   // every record, hidden ones included
   const totalBilled = live.reduce((a, p) => a + (p.amount || 0), 0);
   const totalCollected = live.reduce((a, p) => a + received(p), 0);
   const outstanding = totalBilled - totalCollected;
@@ -608,6 +620,12 @@ export default function PaymentLedger() {
               <span className="status-badge status-lost">Balance: {money(pendBalance) || '₹ 0'}</span>
             </div>
           </div>
+          {waiting.length > 0 && (
+            <p className="muted" style={{ margin: '0 12px 8px', fontSize: 12 }}>
+              {waiting.length} milestone{waiting.length === 1 ? '' : 's'} not shown — the checklist point each is
+              taken at has not been signed off yet. They are still counted in Billed and Outstanding above.
+            </p>
+          )}
           <div className="amc-tabs" role="tablist" aria-label="Which pending payments">
             {[
               ['manual', 'Added here', pendingManual.length],
