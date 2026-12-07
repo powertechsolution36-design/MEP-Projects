@@ -256,7 +256,16 @@ function buildAnalytics(d, won, lost, calls, extra, today) {
       projByEng.set(k, (projByEng.get(k) || 0) + 1);
     }
   }
-  const workload = engineers
+  /*
+   * A login that may not read the service calls or the projects gets
+   * empty lists back, and every engineer would then read as carrying
+   * nothing -- which is not "no load", it is "we cannot see". Shown
+   * only when at least one of the two lists actually arrived; a false
+   * zero is worse than a missing block. (Found on the sales login,
+   * which sees neither.)
+   */
+  const canSeeLoad = calls.length > 0 || projects.length > 0;
+  const workload = !canSeeLoad ? [] : engineers
     .map((e) => ({
       id: String(e.id),
       name: e.name,
