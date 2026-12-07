@@ -28,7 +28,7 @@ import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type, shadow } from '../theme';
-import { Block, BarRow, Split, Ring, Stars } from '../components/Chart';
+import { Block, BarRow, Split, Ring, Stars, Trend } from '../components/Chart';
 
 /* The figures worth showing in red: the ones that mean somebody has to
    do something today. */
@@ -71,7 +71,8 @@ const dayKey = (v) => (v ? new Date(v).toISOString().slice(0, 10) : '');
  * server actually sends -- nothing is estimated and nothing is derived
  * from another figure on this screen.
  */
-function buildAnalytics(d, won, lost, calls, today) {
+function buildAnalytics(d, won, lost, calls, extra, today) {
+  const { payments = [], contracts = [], projects = [], engineers = [], stock = null } = extra || {};
   const panels = d.panels || {};
   const orders = panels.salesOrders || [];
   const segments = panels.segments || [];
@@ -173,7 +174,105 @@ function buildAnalytics(d, won, lost, calls, today) {
   }
   const divisions = [...divs.values()].sort((a, b) => b.value - a.value);
 
-  return { money: money$, sales, risk, service, divisions, hasAny: orders.length + segments.length + calls.length > 0 };
+  /* ---- What actually came in, month by month. Counted off the
+     receipts themselves (every part-payment on every payment), not off
+     what was billed -- a month with a big invoice and no money in it
+     must read as a bad month. Six months back including this one, and
+     a month nothing came in is a zero, never a gap. */
+  const receipts = [];
+  for (const p of payments) for (const x of (p.partPayments || [])) {
+    if (x && x.date) receipts.push({ month: String(x.date).slice(0, 7), amount: num(x.amount) });
+  }
+  const now = new Date();
+  const monthly = [];
+  for (let back = 5; back >= 0; back -= 1) {
+    const dt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1));
+    const key = dt.toISOString().slice(0, 7);
+    monthly.push({
+      key,
+      label: dt.toLocaleDateString('en-IN', { month: 'short' }),
+      value: receipts.filter((r) => r.month === key).reduce((t, r) => t + r.amount, 0),
+    });
+  }
+  const cash = {
+    months: monthly,
+    total: monthly.reduce((t, m) => t + m.value, 0),
+    best: monthly.reduce((b, m) => (m.value > b.value ? m : b), monthly[0] || { value: 0 }),
+    thisMonth: monthly[monthly.length - 1] || { value: 0 },
+    lastMonth: monthly[monthly.length - 2] || { value: 0 },
+    any: receipts.length > 0,
+  };
+
+  /* ---- The AMC book. A contract with no end date counts as expired,
+     which is the rule the server itself uses
+     (contractService.computeContractStatus). A visit is overdue when
+     its month has gone by and nobody has marked it done. */
+  const thisMonth = today.slice(0, 7);
+  const inDays = (end, days) => {
+    if (!end) return false;
+    const ms = new Date(end).getTime() - new Date(today).getTime();
+    return ms >= 0 && ms <= days * 86400000;
+  };
+  let visitsDone = 0;
+  let visitsTotal = 0;
+  let visitsOverdue = 0;
+  for (const c of contracts) {
+    for (const v of (c.scheduledVisits || [])) {
+      visitsTotal += 1;
+      if (v.completedDate) visitsDone += 1;
+      else if (v.month && v.month < thisMonth) visitsOverdue += 1;
+    }
+  }
+  const amc = {
+    total: contracts.length,
+    live: contracts.filter((c) => c.endDate && dayKey(c.endDate) >= today).length,
+    expired: contracts.filter((c) => !c.endDate || dayKey(c.endDate) < today).length,
+    soon: contracts.filter((c) => inDays(c.endDate, 30))
+      .slice().sort((a, b) => new Date(a.endDate) - new Date(b.endDate))
+      .map((c) => ({
+        ...c,
+        daysLeft: Math.max(0, Math.round((new Date(dayKey(c.endDate)) - new Date(today)) / 86400000)),
+      })),
+    visitsDone,
+    visitsTotal,
+    visitsOverdue,
+  };
+
+  /* ---- Who is carrying the work. An engineer's load is the service
+     calls assigned to them and not finished, plus the ongoing projects
+     they are named on. Only people who appear as engineers are counted;
+     a manager who happens to be on a call is not "an engineer" here. */
+  const openCallsByEng = new Map();
+  for (const c of calls) {
+    if (c.status === 'Completed' || !c.engineerId) continue;
+    const k = String(c.engineerId);
+    openCallsByEng.set(k, (openCallsByEng.get(k) || 0) + 1);
+  }
+  const projByEng = new Map();
+  for (const pr of projects) {
+    if (pr.status === 'Completed') continue;
+    for (const id of (pr.assignedEngineerIds || [])) {
+      const k = String(id);
+      projByEng.set(k, (projByEng.get(k) || 0) + 1);
+    }
+  }
+  const workload = engineers
+    .map((e) => ({
+      id: String(e.id),
+      name: e.name,
+      role: e.role,
+      calls: openCallsByEng.get(String(e.id)) || 0,
+      projects: projByEng.get(String(e.id)) || 0,
+    }))
+    .map((e) => ({ ...e, load: e.calls + e.projects }))
+    .filter((e) => e.load > 0 || e.role === 'service_eng' || e.role === 'engineer')
+    .sort((a, b) => b.load - a.load);
+
+  return {
+    money: money$, sales, risk, service, divisions, cash, amc, workload,
+    stock,
+    hasAny: orders.length + segments.length + calls.length + contracts.length > 0,
+  };
 }
 
 async function companyDashboard() {
@@ -181,16 +280,22 @@ async function companyDashboard() {
   const d = res.dashboard || res;
   /* The dashboard carries everything except the star ratings and the
      service-call states, so those two come from the lists themselves. */
-  const [won, lost, calls] = await Promise.all([
+  const wantsStock = Boolean(d.panels && d.panels.showInventory);
+  const [won, lost, calls, payments, contracts, projects, engineers, stock] = await Promise.all([
     safe('/api/enquiries/won', 'enquiries'),
     safe('/api/enquiries/lost', 'enquiries'),
     safe('/api/service-calls', 'serviceCalls'),
+    safe('/api/payments', 'payments'),
+    safe('/api/contracts', 'contracts'),
+    safe('/api/projects', 'projects'),
+    safe('/api/service-calls/engineer-candidates', 'candidates'),
+    wantsStock ? api.get('/api/inventory/dashboard').then((r) => r.dashboard || r).catch(() => null) : Promise.resolve(null),
   ]);
   const today = new Date().toISOString().slice(0, 10);
   return {
     kpis: d.kpis || [],
     lists: [],
-    analytics: buildAnalytics(d, won, lost, calls, today),
+    analytics: buildAnalytics(d, won, lost, calls, { payments, contracts, projects, engineers, stock }, today),
   };
 }
 
@@ -461,13 +566,33 @@ export default function HomeScreen() {
  * than no figure.
  */
 function Analytics({ a, go }) {
-  const { money: m, sales, risk, service, divisions } = a;
+  const { money: m, sales, risk, service, divisions, cash, amc, workload, stock } = a;
   const collected = m.value > 0 ? Math.round((m.received / m.value) * 100) : 0;
   const winRate = sales.decided > 0 ? Math.round((sales.won / sales.decided) * 100) : 0;
   const points = risk.pointsTotal > 0 ? Math.round((risk.pointsDone / risk.pointsTotal) * 100) : 0;
 
   return (
     <>
+      {/* ---------------- What came in, month by month ---------------- */}
+      {cash.any ? (
+        <Block
+          title="Collected"
+          right={`${money(cash.total)} in 6 months`}
+          note="What actually reached the account each month, counted off the receipts — not what was billed."
+        >
+          <Trend points={cash.months} format={(v) => (v ? money(v) : '—')} />
+          <Text style={styles.tiny}>
+            {`This month ${money(cash.thisMonth.value)}`}
+            {cash.lastMonth
+              ? cash.thisMonth.value >= cash.lastMonth.value
+                ? ` · ${money(cash.thisMonth.value - cash.lastMonth.value)} more than last month`
+                : ` · ${money(cash.lastMonth.value - cash.thisMonth.value)} less than last month`
+              : ''}
+            {cash.best && cash.best.value ? ` · best was ${cash.best.label}, ${money(cash.best.value)}` : ''}
+          </Text>
+        </Block>
+      ) : null}
+
       {/* ---------------- Money coming in ---------------- */}
       {m.value > 0 ? (
         <Block title="Money" note="Across every live sales order: what has been receipted against it, and what is still owed.">
@@ -620,6 +745,100 @@ function Analytics({ a, go }) {
             ]}
             caption={service.unattended ? `${service.unattended} registered over 48 hours ago and still not assigned.` : undefined}
           />
+        </Block>
+      ) : null}
+
+      {/* ---------------- The AMC book ---------------- */}
+      {amc.total > 0 ? (
+        <Block
+          title="AMC and warranty"
+          right={`${amc.live} live`}
+          note="A contract with no end date on it counts as expired, which is the rule the server uses too."
+        >
+          <View style={styles.ringRow}>
+            <Ring
+              value={amc.visitsDone}
+              of={amc.visitsTotal}
+              big={`${amc.visitsTotal ? Math.round((amc.visitsDone / amc.visitsTotal) * 100) : 0}%`}
+              small={`${amc.visitsDone} of ${amc.visitsTotal} visits done`}
+              tone={amc.visitsOverdue ? 'warn' : 'ok'}
+            />
+            <View style={{ flex: 1, gap: 10 }}>
+              <Split
+                parts={[
+                  { label: 'Live', value: amc.live, colour: colour.ok },
+                  { label: 'Expired', value: amc.expired, colour: colour.muted },
+                ]}
+                caption={amc.visitsOverdue
+                  ? `${amc.visitsOverdue} visit${amc.visitsOverdue === 1 ? '' : 's'} whose month has gone by and nobody has marked done.`
+                  : 'Every scheduled visit is either done or still to come.'}
+              />
+            </View>
+          </View>
+
+          {amc.soon.length ? (
+            <View style={{ gap: 10 }}>
+              <Text style={styles.subHead}>Ending within 30 days</Text>
+              {amc.soon.slice(0, 4).map((c) => (
+                <BarRow
+                  key={String(c.id)}
+                  label={c.customer}
+                  note={`${c.category}${c.site ? ` · ${c.site}` : ''} · ends ${String(c.endDate).slice(0, 10)}`}
+                  value={c.daysLeft}
+                  of={30}
+                  text={c.daysLeft === 0 ? 'today' : `${c.daysLeft} day${c.daysLeft === 1 ? '' : 's'}`}
+                  tone="warn"
+                />
+              ))}
+            </View>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {/* ---------------- Stock ---------------- */}
+      {stock && num(stock.totalItems) > 0 ? (
+        <Block
+          title="Stock"
+          right={money(num(stock.stockValue))}
+          note={`${num(stock.totalItems)} item${num(stock.totalItems) === 1 ? '' : 's'} on the shelf.`}
+        >
+          <Split
+            parts={[
+              { label: 'In stock', value: Math.max(0, num(stock.totalItems) - num(stock.lowStock) - num(stock.outOfStock)), colour: colour.ok },
+              { label: 'Running low', value: num(stock.lowStock), colour: colour.warn },
+              { label: 'Out', value: num(stock.outOfStock), colour: colour.danger },
+            ]}
+            caption={[
+              num(stock.materialWithStaff) ? `${num(stock.materialWithStaff)} out with staff` : '',
+              num(stock.returnRequests) ? `${num(stock.returnRequests)} return request${num(stock.returnRequests) === 1 ? '' : 's'} waiting` : '',
+            ].filter(Boolean).join(' · ') || undefined}
+          />
+        </Block>
+      ) : null}
+
+      {/* ---------------- Who is carrying the work ---------------- */}
+      {workload.length ? (
+        <Block
+          title="Engineers"
+          right={`${workload.filter((e) => e.load > 0).length} of ${workload.length} loaded`}
+          note="Open service calls assigned to them, plus the ongoing projects they are named on."
+        >
+          {workload.map((e) => (
+            <BarRow
+              key={e.id}
+              label={e.name}
+              note={e.load === 0
+                ? 'Nothing on'
+                : [
+                  e.calls ? `${e.calls} call${e.calls === 1 ? '' : 's'}` : '',
+                  e.projects ? `${e.projects} project${e.projects === 1 ? '' : 's'}` : '',
+                ].filter(Boolean).join(' · ')}
+              value={e.load}
+              of={Math.max(1, workload[0].load)}
+              text={String(e.load)}
+              tone={e.load === 0 ? 'muted' : e.load >= 4 ? 'warn' : 'ok'}
+            />
+          ))}
         </Block>
       ) : null}
 

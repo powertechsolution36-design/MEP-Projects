@@ -11,7 +11,7 @@
  * it can be read beside the rule it follows.
  */
 import { View, Text, StyleSheet } from 'react-native';
-import Svg, { Circle, Rect, G } from 'react-native-svg';
+import Svg, { Circle, Path, G, Line } from 'react-native-svg';
 import { colour, radius, type } from '../theme';
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -122,6 +122,58 @@ export function Stars({ rows, of, tone = 'brand' }) {
   );
 }
 
+/**
+ * A month-by-month line, with the months under it. Every point is a
+ * real month -- a month nothing came in is a zero on the line, not a
+ * gap, or the line would flatter a bad month by skipping it.
+ */
+export function Trend({ points, height = 96, format = String, tone = 'ok' }) {
+  const stroke = tone === 'ok' ? colour.ok : tone === 'warn' ? colour.warn : colour.brand;
+  const vals = points.map((p) => n(p.value));
+  const top = Math.max(1, ...vals);
+  const W = 100;                      // drawn in a 0-100 box and stretched
+  const H = height - 26;              // leaving room for the month labels
+  const x = (i) => (points.length <= 1 ? W / 2 : (i / (points.length - 1)) * W);
+  const y = (v) => H - (n(v) / top) * (H - 10) - 4;
+
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(2)},${y(p.value).toFixed(2)}`).join(' ');
+  const area = `${line} L${W},${H} L0,${H} Z`;
+  const last = points.length - 1;
+
+  return (
+    <View style={{ gap: 6 }}>
+      <View style={{ height: H }}>
+        <Svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
+          <Line x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} stroke={colour.line} strokeWidth="0.6" />
+          <Path d={area} fill={stroke} fillOpacity="0.12" />
+          <Path d={line} stroke={stroke} strokeWidth="1.6" fill="none" vectorEffect="non-scaling-stroke" />
+        </Svg>
+        {/* The last point gets a dot, drawn square in its own box so the
+            stretch above cannot turn it into an ellipse. */}
+        {points.length ? (
+          <View style={{ position: 'absolute', left: `${x(last)}%`, top: y(points[last].value) - 4, marginLeft: -4 }}>
+            <Svg width="8" height="8"><Circle cx="4" cy="4" r="3.4" fill={stroke} /></Svg>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.trendAxis}>
+        {points.map((p, i) => (
+          <Text key={p.label} style={[styles.trendTick, i === last && { color: colour.text, fontWeight: '700' }]} numberOfLines={1}>
+            {String(p.label).slice(0, 3)}
+          </Text>
+        ))}
+      </View>
+      <View style={styles.trendAxis}>
+        {points.map((p, i) => (
+          <Text key={p.label} style={[styles.trendVal, i === last && { color: stroke, fontWeight: '700' }]} numberOfLines={1}>
+            {format(p.value)}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** A block with a heading, so the screen reads as sections not soup. */
 export function Block({ title, note, children, right }) {
   return (
@@ -170,4 +222,7 @@ const styles = StyleSheet.create({
   starDim: { color: colour.line },
   starTrack: { flex: 1, height: 7, borderRadius: radius.pill, backgroundColor: colour.lineSoft, overflow: 'hidden' },
   starCount: { ...type.tiny, color: colour.text, fontWeight: '700', width: 18, textAlign: 'right' },
+  trendAxis: { flexDirection: 'row', justifyContent: 'space-between' },
+  trendTick: { ...type.tiny, color: colour.muted, flex: 1, textAlign: 'center' },
+  trendVal: { fontSize: 9.5, color: colour.muted, flex: 1, textAlign: 'center' },
 });
