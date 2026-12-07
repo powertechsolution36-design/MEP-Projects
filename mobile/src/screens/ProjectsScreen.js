@@ -8,7 +8,7 @@
  * the stage list comes from the division rather than from one list
  * that would be wrong for two thirds of the work.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, Linking, StyleSheet } from 'react-native';
 import { api, baseUrl } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -47,10 +47,26 @@ function timelineReady(project) {
   return Boolean(project.timelineSet) && planned > 0;
 }
 
-export default function ProjectsScreen() {
+export default function ProjectsScreen({ route }) {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
   const [openId, setOpenId] = useState(null);
+
+  /*
+   * Arriving from somewhere that named one project -- the Home
+   * screen's "Running late" list does (owner request, 7 Dec 2026:
+   * "if click on anything everything should be interactive") -- open
+   * that project rather than dropping the person on the list to find
+   * it again. The same way ServiceCallsScreen takes openId from Daily
+   * Tasks. Consumed once, so going Back does not reopen it.
+   */
+  const params = (route && route.params) || {};
+  const [consumed, setConsumed] = useState(false);
+  useEffect(() => {
+    if (consumed || !params.openId) return;
+    setConsumed(true);
+    setOpenId(String(params.openId));
+  }, [params.openId, consumed]);
 
   const state = useRecords('projects', async () => {
     const r = await api.get('/api/projects');

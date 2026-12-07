@@ -10,7 +10,7 @@
  * decides what a figure MEANS; that is done once, in HomeScreen, where
  * it can be read beside the rule it follows.
  */
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import Svg, { Circle, Path, G, Line } from 'react-native-svg';
 import { colour, radius, type } from '../theme';
 
@@ -21,8 +21,8 @@ const pct = (part, whole) => (n(whole) > 0 ? Math.max(0, Math.min(1, n(part) / n
 export function BarRow({ label, note, value, of, text, tone = 'brand', onPress }) {
   const w = pct(value, of);
   const fill = tone === 'ok' ? colour.ok : tone === 'warn' ? colour.warn : tone === 'muted' ? colour.muted : colour.brand;
-  return (
-    <View style={styles.barRow}>
+  const body = (
+    <>
       <View style={styles.barHead}>
         <Text style={styles.barLabel} numberOfLines={1}>{label}</Text>
         <Text style={[styles.barValue, { color: fill }]} numberOfLines={1}>{text}</Text>
@@ -31,7 +31,15 @@ export function BarRow({ label, note, value, of, text, tone = 'brand', onPress }
         <View style={[styles.fill, { width: `${(w * 100).toFixed(1)}%`, backgroundColor: fill }]} />
       </View>
       {note ? <Text style={styles.barNote} numberOfLines={1}>{note}</Text> : null}
-    </View>
+    </>
+  );
+  /* A row that goes nowhere stays a plain row: nothing should look
+     tappable unless it is. */
+  if (!onPress) return <View style={styles.barRow}>{body}</View>;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.barRow, pressed && styles.pressed]}>
+      {body}
+    </Pressable>
   );
 }
 
@@ -62,14 +70,22 @@ export function Split({ parts, caption }) {
         ))}
       </View>
       <View style={styles.keys}>
-        {parts.map((p) => (
-          <View key={p.label} style={styles.key}>
-            <View style={[styles.dot, { backgroundColor: p.colour }]} />
-            <Text style={styles.keyText} numberOfLines={1}>
-              {p.label} <Text style={styles.keyValue}>{p.text !== undefined ? p.text : n(p.value)}</Text>
-            </Text>
-          </View>
-        ))}
+        {parts.map((p) => {
+          const inner = (
+            <>
+              <View style={[styles.dot, { backgroundColor: p.colour }]} />
+              <Text style={styles.keyText} numberOfLines={1}>
+                {p.label} <Text style={styles.keyValue}>{p.text !== undefined ? p.text : n(p.value)}</Text>
+              </Text>
+            </>
+          );
+          if (!p.onPress) return <View key={p.label} style={styles.key}>{inner}</View>;
+          return (
+            <Pressable key={p.label} onPress={p.onPress} style={({ pressed }) => [styles.key, pressed && styles.pressed]}>
+              {inner}
+            </Pressable>
+          );
+        })}
       </View>
       {caption ? <Text style={styles.caption}>{caption}</Text> : null}
     </View>
@@ -175,13 +191,19 @@ export function Trend({ points, height = 96, format = String, tone = 'ok' }) {
 }
 
 /** A block with a heading, so the screen reads as sections not soup. */
-export function Block({ title, note, children, right }) {
+export function Block({ title, note, children, right, onPress }) {
+  const head = (
+    <View style={styles.blockHead}>
+      <Text style={styles.blockTitle}>{title}</Text>
+      {right ? <Text style={styles.blockRight}>{right}</Text> : null}
+      {onPress ? <Text style={styles.blockGo}>›</Text> : null}
+    </View>
+  );
   return (
     <View style={styles.block}>
-      <View style={styles.blockHead}>
-        <Text style={styles.blockTitle}>{title}</Text>
-        {right ? <Text style={styles.blockRight}>{right}</Text> : null}
-      </View>
+      {onPress
+        ? <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{head}</Pressable>
+        : head}
       {note ? <Text style={styles.blockNote}>{note}</Text> : null}
       <View style={{ gap: 12 }}>{children}</View>
     </View>
@@ -196,6 +218,8 @@ const styles = StyleSheet.create({
   blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   blockTitle: { ...type.title, color: colour.text, flex: 1 },
   blockRight: { ...type.small, color: colour.muted },
+  blockGo: { ...type.title, color: colour.muted, marginLeft: 8, marginTop: -2 },
+  pressed: { opacity: 0.55 },
   blockNote: { ...type.tiny, color: colour.muted, lineHeight: 16, marginTop: -4 },
 
   barRow: { gap: 5 },
