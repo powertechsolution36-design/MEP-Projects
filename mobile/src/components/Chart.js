@@ -15,6 +15,17 @@ import Svg, { Circle, Path, G, Line } from 'react-native-svg';
 import { colour, radius, type } from '../theme';
 
 const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/* A piece that leads somewhere becomes pressable; one that does not
+   stays a plain View, so nothing looks tappable unless it is. */
+function Tap({ onPress, style, children }) {
+  if (!onPress) return <View style={style}>{children}</View>;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [style, pressed && styles.pressed]}>
+      {children}
+    </Pressable>
+  );
+}
 const pct = (part, whole) => (n(whole) > 0 ? Math.max(0, Math.min(1, n(part) / n(whole))) : 0);
 
 /** A labelled bar: the name, the bar, and the figure at the end. */
@@ -48,7 +59,7 @@ export function BarRow({ label, note, value, of, text, tone = 'brand', onPress }
  * where the parts add up to a whole worth seeing at once -- received
  * against due, or a service call's three states.
  */
-export function Split({ parts, caption }) {
+export function Split({ parts, caption, onPress }) {
   const live = parts.filter((p) => n(p.value) > 0);
   const total = live.reduce((t, p) => t + n(p.value), 0);
   return (
@@ -87,19 +98,19 @@ export function Split({ parts, caption }) {
           );
         })}
       </View>
-      {caption ? <Text style={styles.caption}>{caption}</Text> : null}
+      {caption ? <Tap onPress={onPress}><Text style={styles.caption}>{caption}</Text></Tap> : null}
     </View>
   );
 }
 
 /** A ring with a figure in the middle. */
-export function Ring({ value, of, big, small, size = 92, tone = 'brand' }) {
+export function Ring({ value, of, big, small, size = 92, tone = 'brand', onPress }) {
   const r = (size - 12) / 2;
   const c = 2 * Math.PI * r;
   const done = pct(value, of);
   const fill = tone === 'ok' ? colour.ok : tone === 'warn' ? colour.warn : tone === 'danger' ? colour.danger : colour.brand;
   return (
-    <View style={{ alignItems: 'center', gap: 6, width: size + 18 }}>
+    <Tap onPress={onPress} style={{ alignItems: 'center', gap: 6, width: size + 18 }}>
       <View>
         <Svg width={size} height={size}>
           <G rotation="-90" origin={`${size / 2}, ${size / 2}`}>
@@ -116,23 +127,23 @@ export function Ring({ value, of, big, small, size = 92, tone = 'brand' }) {
         </View>
       </View>
       {small ? <Text style={styles.ringSmall} numberOfLines={2}>{small}</Text> : null}
-    </View>
+    </Tap>
   );
 }
 
 /** The five star rows, 5 at the top, as a rating is read. */
-export function Stars({ rows, of, tone = 'brand' }) {
+export function Stars({ rows, of, tone = 'brand', onPress }) {
   const fill = tone === 'ok' ? colour.ok : tone === 'danger' ? colour.danger : colour.brand;
   return (
     <View style={{ gap: 6 }}>
       {rows.map((r) => (
-        <View key={r.stars} style={styles.starRow}>
+        <Tap key={r.stars} onPress={onPress} style={styles.starRow}>
           <Text style={styles.starLabel}>{'★'.repeat(r.stars)}<Text style={styles.starDim}>{'★'.repeat(5 - r.stars)}</Text></Text>
           <View style={styles.starTrack}>
             <View style={[styles.fill, { width: `${(pct(r.count, of) * 100).toFixed(1)}%`, backgroundColor: fill }]} />
           </View>
           <Text style={styles.starCount}>{r.count}</Text>
-        </View>
+        </Tap>
       ))}
     </View>
   );
@@ -143,7 +154,7 @@ export function Stars({ rows, of, tone = 'brand' }) {
  * real month -- a month nothing came in is a zero on the line, not a
  * gap, or the line would flatter a bad month by skipping it.
  */
-export function Trend({ points, height = 96, format = String, tone = 'ok' }) {
+export function Trend({ points, height = 96, format = String, tone = 'ok', onPress }) {
   const stroke = tone === 'ok' ? colour.ok : tone === 'warn' ? colour.warn : colour.brand;
   const vals = points.map((p) => n(p.value));
   const top = Math.max(1, ...vals);
@@ -157,7 +168,7 @@ export function Trend({ points, height = 96, format = String, tone = 'ok' }) {
   const last = points.length - 1;
 
   return (
-    <View style={{ gap: 6 }}>
+    <Tap onPress={onPress} style={{ gap: 6 }}>
       <View style={{ height: H }}>
         <Svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
           <Line x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} stroke={colour.line} strokeWidth="0.6" />
@@ -186,7 +197,17 @@ export function Trend({ points, height = 96, format = String, tone = 'ok' }) {
           </Text>
         ))}
       </View>
-    </View>
+    </Tap>
+  );
+}
+
+/** A heading inside a block, which opens what it heads. */
+export function SubHead({ children, onPress }) {
+  return (
+    <Tap onPress={onPress} style={styles.subHeadRow}>
+      <Text style={styles.subHead}>{children}</Text>
+      {onPress ? <Text style={styles.subHeadGo}>›</Text> : null}
+    </Tap>
   );
 }
 
@@ -199,12 +220,17 @@ export function Block({ title, note, children, right, onPress }) {
       {onPress ? <Text style={styles.blockGo}>›</Text> : null}
     </View>
   );
+  const top = (
+    <>
+      {head}
+      {note ? <Text style={styles.blockNote}>{note}</Text> : null}
+    </>
+  );
   return (
     <View style={styles.block}>
       {onPress
-        ? <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{head}</Pressable>
-        : head}
-      {note ? <Text style={styles.blockNote}>{note}</Text> : null}
+        ? <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>{top}</Pressable>
+        : top}
       <View style={{ gap: 12 }}>{children}</View>
     </View>
   );
@@ -219,6 +245,9 @@ const styles = StyleSheet.create({
   blockTitle: { ...type.title, color: colour.text, flex: 1 },
   blockRight: { ...type.small, color: colour.muted },
   blockGo: { ...type.title, color: colour.muted, marginLeft: 8, marginTop: -2 },
+  subHeadRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  subHead: { ...type.small, color: colour.text, fontWeight: '700' },
+  subHeadGo: { ...type.small, color: colour.muted },
   pressed: { opacity: 0.55 },
   blockNote: { ...type.tiny, color: colour.muted, lineHeight: 16, marginTop: -4 },
 

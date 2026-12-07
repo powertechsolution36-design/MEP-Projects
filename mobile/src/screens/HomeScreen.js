@@ -29,7 +29,7 @@ import { useAuth } from '../auth/AuthContext';
 import { menuForRole } from '../nav/menu.generated';
 import Loading from '../components/Loading';
 import { colour, radius, type, shadow } from '../theme';
-import { Block, BarRow, Split, Ring, Stars, Trend } from '../components/Chart';
+import { Block, BarRow, Split, Ring, Stars, Trend, SubHead } from '../components/Chart';
 
 /*
  * Owner request (7 Dec 2026): "i also want it to be interactive if
@@ -55,6 +55,48 @@ const KPI_SCREEN = {
   'Out of Stock': 'stock', 'With Staff': 'mymaterial',
   'Return Requests': 'invreturn', 'Inventory Items': 'stock',
   'Companies': 'companies', 'Revenue': 'revenue', 'Usage': 'usage',
+};
+
+/*
+ * A Manager's own card is named for their division -- "HVAC Ongoing
+ * Projects", "Solar Ongoing Projects" -- so the label cannot be looked
+ * up whole. Anything that ENDS in a name we know lands on the same
+ * screen, which also means a new division never arrives unmapped.
+ */
+const KPI_SUFFIX = [
+  ['Ongoing Projects', 'projects'],
+  ['Projects', 'projects'],
+  ['Service Calls', 'service'],
+  ['Enquiries', 'enquiries'],
+  ['Enquiry Value', 'enquiries'],
+  ['Payments', 'payments'],
+  ['Sales Orders', 'sos'],
+  ['Sales Order Value', 'sos'],
+];
+
+function screenForKpi(label) {
+  if (KPI_SCREEN[label]) return KPI_SCREEN[label];
+  const hit = KPI_SUFFIX.find(([end]) => String(label).endsWith(end));
+  return hit ? hit[1] : null;
+}
+
+/* Where to send someone whose login has no such screen. An engineer
+   has no Projects menu item -- their work arrives through Daily Tasks
+   -- and a salesperson has no Payments, but their money is their sales
+   orders. */
+const KPI_FALLBACK = {
+  payments: ['payments', 'sos', 'projects'],
+  projects: ['projects', 'dailyTasks'],
+  service: ['service', 'myservice', 'dailyTasks'],
+  myservice: ['myservice', 'service', 'dailyTasks'],
+  pmlist: ['pmlist', 'clients'],
+  sos: ['sos', 'projects'],
+  enquiries: ['enquiries', 'won'],
+  won: ['won', 'enquiries'],
+  lost: ['lost', 'enquiries'],
+  stock: ['stock', 'mymaterial'],
+  mymaterial: ['mymaterial', 'stock'],
+  invreturn: ['invreturn', 'stock'],
 };
 
 /* The figures worth showing in red: the ones that mean somebody has to
@@ -528,6 +570,39 @@ export default function HomeScreen() {
       key, label: item.label, ...(openId ? { openId: String(openId) } : {}),
     });
   };
+
+  /*
+   * The first of these screens this login actually has.
+   *
+   * Found by looking at the SALES login: it has no Payments and no AMC
+   * list, so the whole Money block and the whole AMC block led nowhere
+   * -- correct, but useless. A salesperson's money IS their sales
+   * orders, and an AMC belongs to a client, both of which they do
+   * have. So each destination names where to fall back to, and a block
+   * leads somewhere useful for every role rather than going dead for
+   * some of them.
+   */
+  const goAny = (...keys) => {
+    for (const k of keys) {
+      const fn = go(k);
+      if (fn) return fn;
+    }
+    return null;
+  };
+  /* Handed to Analytics, which is a separate component and knows
+     nothing about this login's menu on its own. */
+  const to = {
+    money: () => goAny('payments', 'sos', 'projects'),
+    amc: () => goAny('pmlist', 'clients'),
+    projects: () => goAny('projects', 'dailyTasks'),
+    calls: () => goAny('service', 'myservice', 'dailyTasks'),
+    orders: () => goAny('sos', 'projects'),
+    enq: () => goAny('enquiries', 'won'),
+    won: () => goAny('won', 'enquiries'),
+    lost: () => goAny('lost', 'enquiries'),
+    stock: () => goAny('stock', 'mymaterial'),
+    people: () => goAny('users', 'service', 'myservice', 'projects'),
+  };
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -540,15 +615,20 @@ export default function HomeScreen() {
       }
     >
       <Text style={styles.screen}>{greet}{user && user.name ? `, ${String(user.name).split(' ')[0]}` : ''}</Text>
-      <Text style={styles.sub}>
-        {stale ? `Offline — showing ${ago(at)}` : at ? `Updated ${ago(at)}` : ''}
-      </Text>
+      {/* The one line on this screen that is not ABOUT a record is the
+          one that says how old it is -- so it reloads instead. */}
+      <Pressable onPress={() => { setRefreshing(true); load(true); }}>
+        <Text style={styles.sub}>
+          {stale ? `Offline — showing ${ago(at)} · tap to retry` : at ? `Updated ${ago(at)} · tap to refresh` : ''}
+        </Text>
+      </Pressable>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <View style={styles.kpis}>
         {kpis.map((k) => {
-          const open = go(KPI_SCREEN[k.label]);
+          const target = screenForKpi(k.label);
+          const open = target ? goAny(...(KPI_FALLBACK[target] || [target])) : null;
           const inner = (
             <>
               <Text style={[styles.kpiValue, ALERT.includes(k.label) && Number(k.value) > 0 && { color: colour.brand }]}>
@@ -566,7 +646,7 @@ export default function HomeScreen() {
         })}
       </View>
 
-      {analytics && analytics.hasAny ? <Analytics a={analytics} go={go} /> : null}
+      {analytics && analytics.hasAny ? <Analytics a={analytics} go={go} to={to} /> : null}
 
       {lists.map((l) => {
         /* A row is the way in to the record, exactly as it is on the
@@ -581,7 +661,12 @@ export default function HomeScreen() {
               </View>
             </Pressable>
             {l.rows.length === 0 ? (
-              <Text style={styles.rowNote}>{l.empty || 'Nothing here yet.'}</Text>
+              /* An empty list still opens the screen behind it: the
+                 person may be looking for the button to add the first
+                 one. */
+              <Pressable onPress={open || undefined} disabled={!open}>
+                <Text style={styles.rowNote}>{l.empty || 'Nothing here yet.'}</Text>
+              </Pressable>
             ) : l.rows.map((r, i) => (
               <Pressable
                 key={r.key}
@@ -621,8 +706,18 @@ export default function HomeScreen() {
  * says what it is counting, because a figure nobody can check is worse
  * than no figure.
  */
-function Analytics({ a, go }) {
+function Analytics({ a, go, to }) {
   const { money: m, sales, risk, service, divisions, cash, amc, workload, stock } = a;
+  const toMoney = to.money;
+  const toAmc = to.amc;
+  const toProjects = to.projects;
+  const toCalls = to.calls;
+  const toOrders = to.orders;
+  const toEnq = to.enq;
+  const toWon = to.won;
+  const toLost = to.lost;
+  const toStock = to.stock;
+  const toPeople = to.people;
   const collected = m.value > 0 ? Math.round((m.received / m.value) * 100) : 0;
   const winRate = sales.decided > 0 ? Math.round((sales.won / sales.decided) * 100) : 0;
   const points = risk.pointsTotal > 0 ? Math.round((risk.pointsDone / risk.pointsTotal) * 100) : 0;
@@ -633,11 +728,12 @@ function Analytics({ a, go }) {
       {cash.any ? (
         <Block
           title="Collected"
-          onPress={go('payments')}
+          onPress={toMoney()}
           right={`${money(cash.total)} in 6 months`}
           note="What actually reached the account each month, counted off the receipts — not what was billed."
         >
-          <Trend points={cash.months} format={(v) => (v ? money(v) : '—')} />
+          <Trend points={cash.months} format={(v) => (v ? money(v) : '—')} onPress={toMoney()} />
+          <Pressable onPress={toMoney() || undefined} disabled={!toMoney()}>
           <Text style={styles.tiny}>
             {`This month ${money(cash.thisMonth.value)}`}
             {cash.lastMonth
@@ -647,26 +743,27 @@ function Analytics({ a, go }) {
               : ''}
             {cash.best && cash.best.value ? ` · best was ${cash.best.label}, ${money(cash.best.value)}` : ''}
           </Text>
+          </Pressable>
         </Block>
       ) : null}
 
       {/* ---------------- Money coming in ---------------- */}
       {m.value > 0 ? (
-        <Block title="Money" onPress={go('payments')} note="Across every live sales order: what has been receipted against it, and what is still owed.">
+        <Block title="Money" onPress={toMoney()} note="Across every live sales order: what has been receipted against it, and what is still owed.">
           <View style={styles.ringRow}>
-            <Ring value={m.received} of={m.value} big={`${collected}%`} small={`${money(m.received)} of ${money(m.value)}`} tone="ok" />
+            <Ring value={m.received} of={m.value} big={`${collected}%`} small={`${money(m.received)} of ${money(m.value)}`} tone="ok" onPress={toMoney()} />
             <View style={{ flex: 1, gap: 10 }}>
               <Split
                 parts={[
-                  { label: 'Received', value: m.received, text: money(m.received), colour: colour.ok, onPress: go('payments') },
-                  { label: 'Still due', value: m.due, text: money(m.due), colour: colour.brand, onPress: go('payments') },
+                  { label: 'Received', value: m.received, text: money(m.received), colour: colour.ok, onPress: toMoney() },
+                  { label: 'Still due', value: m.due, text: money(m.due), colour: colour.brand, onPress: toMoney() },
                 ]}
               />
             </View>
           </View>
           {m.worst.length ? (
             <View style={{ gap: 10 }}>
-              <Text style={styles.subHead}>Owing the most</Text>
+              <SubHead onPress={toMoney()}>Owing the most</SubHead>
               {m.worst.map((o) => (
                 <BarRow
                   key={String(o.salesOrderId)}
@@ -675,7 +772,7 @@ function Analytics({ a, go }) {
                   value={o.pending}
                   of={m.worst[0].pending}
                   text={money(o.pending)}
-                  onPress={go('payments')}
+                  onPress={toMoney()}
                 />
               ))}
             </View>
@@ -687,33 +784,30 @@ function Analytics({ a, go }) {
       {sales.decided + sales.open > 0 ? (
         <Block
           title="Enquiries"
-          onPress={go('enquiries')}
+          onPress={toEnq()}
           right={sales.decided ? `${winRate}% won` : undefined}
           note={`Of ${sales.decided} decided, ${sales.won} won and ${sales.lost} lost. ${sales.open} still open.`}
         >
           <Split
             parts={[
-              { label: 'Won', value: sales.wonValue, text: money(sales.wonValue), colour: colour.ok, onPress: go('won') },
-              { label: 'Lost', value: sales.lostValue, text: money(sales.lostValue), colour: colour.danger, onPress: go('lost') },
-              { label: 'Open', value: sales.openValue, text: money(sales.openValue), colour: colour.muted, onPress: go('enquiries') },
+              { label: 'Won', value: sales.wonValue, text: money(sales.wonValue), colour: colour.ok, onPress: toWon() },
+              { label: 'Lost', value: sales.lostValue, text: money(sales.lostValue), colour: colour.danger, onPress: toLost() },
+              { label: 'Open', value: sales.openValue, text: money(sales.openValue), colour: colour.muted, onPress: toEnq() },
             ]}
             caption="By value, not by count."
+            onPress={toEnq()}
           />
 
           {sales.wonStars.total + sales.lostStars.total > 0 ? (
             <View style={styles.starPair}>
               <View style={styles.starCol}>
-                <Pressable onPress={go('won') || undefined} disabled={!go('won')}>
-                  <Text style={styles.subHead}>Won · {sales.wonStars.total}{go('won') ? ' ›' : ''}</Text>
-                </Pressable>
-                <Stars rows={sales.wonStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="ok" />
+                <SubHead onPress={toWon()}>Won · {sales.wonStars.total}</SubHead>
+                <Stars rows={sales.wonStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="ok" onPress={toWon()} />
                 {sales.wonStars.unrated ? <Text style={styles.tiny}>{sales.wonStars.unrated} not rated</Text> : null}
               </View>
               <View style={styles.starCol}>
-                <Pressable onPress={go('lost') || undefined} disabled={!go('lost')}>
-                  <Text style={styles.subHead}>Lost · {sales.lostStars.total}{go('lost') ? ' ›' : ''}</Text>
-                </Pressable>
-                <Stars rows={sales.lostStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="danger" />
+                <SubHead onPress={toLost()}>Lost · {sales.lostStars.total}</SubHead>
+                <Stars rows={sales.lostStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="danger" onPress={toLost()} />
                 {sales.lostStars.unrated ? <Text style={styles.tiny}>{sales.lostStars.unrated} not rated</Text> : null}
               </View>
             </View>
@@ -721,7 +815,7 @@ function Analytics({ a, go }) {
 
           {sales.segments.length > 1 ? (
             <View style={{ gap: 10 }}>
-              <Text style={styles.subHead}>Where the enquiries come from</Text>
+              <SubHead onPress={toEnq()}>Where the enquiries come from</SubHead>
               {sales.segments.map((sg) => (
                 <BarRow
                   key={sg.segment}
@@ -731,7 +825,7 @@ function Analytics({ a, go }) {
                   of={sales.segments[0].tv}
                   text={money(sg.tv)}
                   tone="muted"
-                  onPress={go('enquiries')}
+                  onPress={toEnq()}
                 />
               ))}
             </View>
@@ -743,27 +837,28 @@ function Analytics({ a, go }) {
       {risk.ongoing + risk.completed > 0 ? (
         <Block
           title="Projects"
-          onPress={go('projects')}
+          onPress={toProjects()}
           right={`${risk.ongoing} ongoing`}
           note={risk.pointsTotal ? `${risk.pointsDone} of ${risk.pointsTotal} checklist points done across the ongoing jobs.` : undefined}
         >
           <View style={styles.ringRow}>
-            <Ring value={risk.pointsDone} of={risk.pointsTotal} big={`${points}%`} small="checklist done" tone="ok" />
+            <Ring value={risk.pointsDone} of={risk.pointsTotal} big={`${points}%`} small="checklist done" tone="ok" onPress={toProjects()} />
             <View style={{ flex: 1, gap: 10 }}>
               <Split
                 parts={[
-                  { label: 'On track', value: Math.max(0, risk.ongoing - risk.delayed.length), colour: colour.ok, onPress: go('projects') },
-                  { label: 'Delayed', value: risk.delayed.length, colour: colour.danger, onPress: go('projects') },
-                  { label: 'Completed', value: risk.completed, colour: colour.muted, onPress: go('projects') },
+                  { label: 'On track', value: Math.max(0, risk.ongoing - risk.delayed.length), colour: colour.ok, onPress: toProjects() },
+                  { label: 'Delayed', value: risk.delayed.length, colour: colour.danger, onPress: toProjects() },
+                  { label: 'Completed', value: risk.completed, colour: colour.muted, onPress: toProjects() },
                 ]}
                 caption={risk.noTimeline ? `${risk.noTimeline} with no timeline set.` : undefined}
+                onPress={toProjects()}
               />
             </View>
           </View>
 
           {risk.stages.length ? (
             <View style={{ gap: 10 }}>
-              <Text style={styles.subHead}>What stage they are at</Text>
+              <SubHead onPress={toProjects()}>What stage they are at</SubHead>
               {risk.stages.map((st) => (
                 <BarRow
                   key={st.stage}
@@ -772,7 +867,7 @@ function Analytics({ a, go }) {
                   of={risk.stages[0].count}
                   text={String(st.count)}
                   tone="muted"
-                  onPress={go('projects')}
+                  onPress={toProjects()}
                 />
               ))}
             </View>
@@ -780,7 +875,7 @@ function Analytics({ a, go }) {
 
           {risk.delayed.length ? (
             <View style={{ gap: 10 }}>
-              <Text style={styles.subHead}>Running late</Text>
+              <SubHead onPress={toProjects()}>Running late</SubHead>
               {risk.delayed.slice(0, 4).map((p) => (
                 <BarRow
                   key={String(p.projectId)}
@@ -801,17 +896,18 @@ function Analytics({ a, go }) {
       {service.total > 0 ? (
         <Block
           title="Service calls"
-          onPress={go('service') || go('myservice')}
+          onPress={toCalls()}
           right={`${service.pending} open`}
           note="A call is finished, or its visit date has gone by and it is not, or it is still waiting. No call is in two of those."
         >
           <Split
             parts={[
-              { label: 'Waiting', value: service.waiting, colour: colour.warn, onPress: go('service') || go('myservice') },
-              { label: 'Date gone by', value: service.overdue, colour: colour.danger, onPress: go('service') || go('myservice') },
-              { label: 'Completed', value: service.completed, colour: colour.ok, onPress: go('service') || go('myservice') },
+              { label: 'Waiting', value: service.waiting, colour: colour.warn, onPress: toCalls() },
+              { label: 'Date gone by', value: service.overdue, colour: colour.danger, onPress: toCalls() },
+              { label: 'Completed', value: service.completed, colour: colour.ok, onPress: toCalls() },
             ]}
             caption={service.unattended ? `${service.unattended} registered over 48 hours ago and still not assigned.` : undefined}
+            onPress={toCalls()}
           />
         </Block>
       ) : null}
@@ -820,7 +916,7 @@ function Analytics({ a, go }) {
       {amc.total > 0 ? (
         <Block
           title="AMC and warranty"
-          onPress={go('pmlist')}
+          onPress={toAmc()}
           right={`${amc.live} live`}
           note="A contract with no end date on it counts as expired, which is the rule the server uses too."
         >
@@ -831,23 +927,25 @@ function Analytics({ a, go }) {
               big={`${amc.visitsTotal ? Math.round((amc.visitsDone / amc.visitsTotal) * 100) : 0}%`}
               small={`${amc.visitsDone} of ${amc.visitsTotal} visits done`}
               tone={amc.visitsOverdue ? 'warn' : 'ok'}
+              onPress={toAmc()}
             />
             <View style={{ flex: 1, gap: 10 }}>
               <Split
                 parts={[
-                  { label: 'Live', value: amc.live, colour: colour.ok, onPress: go('pmlist') },
-                  { label: 'Expired', value: amc.expired, colour: colour.muted, onPress: go('pmlist') },
+                  { label: 'Live', value: amc.live, colour: colour.ok, onPress: toAmc() },
+                  { label: 'Expired', value: amc.expired, colour: colour.muted, onPress: toAmc() },
                 ]}
                 caption={amc.visitsOverdue
                   ? `${amc.visitsOverdue} visit${amc.visitsOverdue === 1 ? '' : 's'} whose month has gone by and nobody has marked done.`
                   : 'Every scheduled visit is either done or still to come.'}
+                onPress={toAmc()}
               />
             </View>
           </View>
 
           {amc.soon.length ? (
             <View style={{ gap: 10 }}>
-              <Text style={styles.subHead}>Ending within 30 days</Text>
+              <SubHead onPress={toAmc()}>Ending within 30 days</SubHead>
               {amc.soon.slice(0, 4).map((c) => (
                 <BarRow
                   key={String(c.id)}
@@ -857,7 +955,7 @@ function Analytics({ a, go }) {
                   of={30}
                   text={c.daysLeft === 0 ? 'today' : `${c.daysLeft} day${c.daysLeft === 1 ? '' : 's'}`}
                   tone="warn"
-                  onPress={go('pmlist')}
+                  onPress={toAmc()}
                 />
               ))}
             </View>
@@ -869,20 +967,21 @@ function Analytics({ a, go }) {
       {stock && num(stock.totalItems) > 0 ? (
         <Block
           title="Stock"
-          onPress={go('stock')}
+          onPress={toStock()}
           right={money(num(stock.stockValue))}
           note={`${num(stock.totalItems)} item${num(stock.totalItems) === 1 ? '' : 's'} on the shelf.`}
         >
           <Split
             parts={[
-              { label: 'In stock', value: Math.max(0, num(stock.totalItems) - num(stock.lowStock) - num(stock.outOfStock)), colour: colour.ok, onPress: go('stock') },
-              { label: 'Running low', value: num(stock.lowStock), colour: colour.warn, onPress: go('stock') },
-              { label: 'Out', value: num(stock.outOfStock), colour: colour.danger, onPress: go('stock') },
+              { label: 'In stock', value: Math.max(0, num(stock.totalItems) - num(stock.lowStock) - num(stock.outOfStock)), colour: colour.ok, onPress: toStock() },
+              { label: 'Running low', value: num(stock.lowStock), colour: colour.warn, onPress: toStock() },
+              { label: 'Out', value: num(stock.outOfStock), colour: colour.danger, onPress: toStock() },
             ]}
             caption={[
               num(stock.materialWithStaff) ? `${num(stock.materialWithStaff)} out with staff` : '',
               num(stock.returnRequests) ? `${num(stock.returnRequests)} return request${num(stock.returnRequests) === 1 ? '' : 's'} waiting` : '',
             ].filter(Boolean).join(' · ') || undefined}
+            onPress={toStock()}
           />
         </Block>
       ) : null}
@@ -891,7 +990,7 @@ function Analytics({ a, go }) {
       {workload.length ? (
         <Block
           title="Engineers"
-          onPress={go('users') || go('service')}
+          onPress={toPeople()}
           right={`${workload.filter((e) => e.load > 0).length} of ${workload.length} loaded`}
           note="Open service calls assigned to them, plus the ongoing projects they are named on."
         >
@@ -909,7 +1008,7 @@ function Analytics({ a, go }) {
               of={Math.max(1, workload[0].load)}
               text={String(e.load)}
               tone={e.load === 0 ? 'muted' : e.load >= 4 ? 'warn' : 'ok'}
-              onPress={e.calls ? (go('service') || go('myservice')) : go('projects')}
+              onPress={e.calls ? toCalls() : (toProjects() || toCalls())}
             />
           ))}
         </Block>
@@ -917,7 +1016,7 @@ function Analytics({ a, go }) {
 
       {/* ---------------- Divisions ---------------- */}
       {divisions.length > 1 ? (
-        <Block title="Divisions" onPress={go('sos')} note="Order value on the bar, with what has come in against it underneath.">
+        <Block title="Divisions" onPress={toOrders()} note="Order value on the bar, with what has come in against it underneath.">
           {divisions.map((d) => (
             <BarRow
               key={d.division}
@@ -926,7 +1025,7 @@ function Analytics({ a, go }) {
               value={d.value}
               of={divisions[0].value}
               text={money(d.value)}
-              onPress={go('sos')}
+              onPress={toOrders()}
             />
           ))}
         </Block>
