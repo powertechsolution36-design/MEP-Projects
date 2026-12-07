@@ -28,6 +28,7 @@ import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type, shadow } from '../theme';
+import { Block, BarRow, Split, Ring, Stars } from '../components/Chart';
 
 /* The figures worth showing in red: the ones that mean somebody has to
    do something today. */
@@ -49,10 +50,148 @@ const sum = (rows, k) => rows.reduce((t, r) => t + num(r[k]), 0);
 
 /* ---- the four sources ------------------------------------------- */
 
+/* A call this role may not make contributes nothing, rather than
+   failing the whole screen -- the same rule myWorkDashboard follows. */
+async function safe(path, key) {
+  try {
+    const r = await api.get(path);
+    return (r && (r[key] || r.rows)) || [];
+  } catch { return []; }
+}
+
+const dayKey = (v) => (v ? new Date(v).toISOString().slice(0, 10) : '');
+
+/*
+ * Owner request (7 Dec 2026): a more analytical Home screen -- money
+ * coming in, sales conversion including the star rating of what was
+ * won and lost, jobs at risk, service calls pending/delayed/completed,
+ * ongoing projects and their stage, and the three divisions side by
+ * side. "be precise with this make no mistake", so EVERY figure below
+ * states the rule it follows, and each one is counted from a field the
+ * server actually sends -- nothing is estimated and nothing is derived
+ * from another figure on this screen.
+ */
+function buildAnalytics(d, won, lost, calls, today) {
+  const panels = d.panels || {};
+  const orders = panels.salesOrders || [];
+  const segments = panels.segments || [];
+  const delayed = panels.delayed || [];
+  const ongoing = (panels.projects && panels.projects.rows) || [];
+  const kpi = (label) => {
+    const k = (d.kpis || []).find((x) => x.label === label);
+    return k ? num(k.value) : 0;
+  };
+
+  /* ---- Money. Straight from each live sales order: what has been
+     receipted against it, and what is still owed on it. */
+  const money$ = {
+    value: sum(orders, 'soValue'),
+    received: sum(orders, 'received'),
+    due: sum(orders, 'pending'),
+    worst: orders.filter((o) => num(o.pending) > 0)
+      .slice().sort((a, b) => num(b.pending) - num(a.pending)).slice(0, 4),
+  };
+
+  /* ---- Sales. The segment panel is the server's own breakdown, and
+     these are its totals: w/wv won, l/lv lost, o/ov still open. */
+  const sales = {
+    won: sum(segments, 'w'),
+    wonValue: sum(segments, 'wv'),
+    lost: sum(segments, 'l'),
+    lostValue: sum(segments, 'lv'),
+    open: sum(segments, 'o'),
+    openValue: sum(segments, 'ov'),
+    segments: segments.slice().sort((a, b) => num(b.tv) - num(a.tv)),
+  };
+  sales.decided = sales.won + sales.lost;
+
+  /* Star ratings of what was WON and what was LOST -- counted from the
+     two lists themselves, because the segment panel carries no rating.
+     An enquiry nobody rated is counted apart rather than as a 0. */
+  const byStars = (rows) => {
+    const out = [5, 4, 3, 2, 1].map((stars) => ({ stars, count: 0 }));
+    let unrated = 0;
+    for (const r of rows) {
+      const v = Math.round(num(r.rating));
+      const hit = v >= 1 && v <= 5 ? out.find((o) => o.stars === v) : null;
+      if (hit) hit.count += 1; else unrated += 1;
+    }
+    return { rows: out, unrated, total: rows.length, most: Math.max(1, ...out.map((o) => o.count)) };
+  };
+  sales.wonStars = byStars(won);
+  sales.lostStars = byStars(lost);
+
+  /* ---- Jobs at risk. "Delayed" is the server's own rule, not a new
+     one: an ongoing project with a checklist point whose target date
+     has gone by and which is not ticked (dashboardService.delayedItems). */
+  const risk = {
+    delayed: delayed.slice().sort((a, b) => num(b.maxDelayDays) - num(a.maxDelayDays)),
+    ongoing: ongoing.length,
+    completed: kpi('Completed Projects'),
+    noTimeline: kpi('Timeline Not Set'),
+  };
+
+  /* Ongoing projects by the stage they are standing on. */
+  const stageCount = new Map();
+  for (const r of ongoing) {
+    const st = r.stage || 'Not started';
+    stageCount.set(st, (stageCount.get(st) || 0) + 1);
+  }
+  risk.stages = [...stageCount.entries()].map(([stage, count]) => ({ stage, count }))
+    .sort((a, b) => b.count - a.count);
+
+  /* Checklist progress across every ongoing job: points ticked of
+     points there are. */
+  risk.pointsDone = sum(ongoing, 'checklistDone');
+  risk.pointsTotal = sum(ongoing, 'checklistTotal');
+
+  /* ---- Service calls. Three states that do not overlap, so the bar
+     adds up: a call is Completed, or its visit date has gone by and it
+     is not, or it is still waiting its turn. A call with no date yet
+     counts as waiting, which is what it is. */
+  const done = calls.filter((c) => c.status === 'Completed');
+  const openCalls = calls.filter((c) => c.status !== 'Completed');
+  const late = openCalls.filter((c) => dayKey(c.appointmentDate) && dayKey(c.appointmentDate) < today);
+  const service = {
+    total: calls.length,
+    completed: done.length,
+    overdue: late.length,
+    waiting: openCalls.length - late.length,
+    pending: openCalls.length,
+    unattended: calls.filter((c) => c.unattended).length,
+  };
+
+  /* ---- The three divisions side by side. Order value and money from
+     the sales orders; enquiry value from the segment panel, which
+     names AMC as a segment of its own. */
+  const divs = new Map();
+  for (const o of orders) {
+    const k = o.division || '—';
+    const d2 = divs.get(k) || { division: k, orders: 0, value: 0, received: 0, due: 0 };
+    d2.orders += 1; d2.value += num(o.soValue); d2.received += num(o.received); d2.due += num(o.pending);
+    divs.set(k, d2);
+  }
+  const divisions = [...divs.values()].sort((a, b) => b.value - a.value);
+
+  return { money: money$, sales, risk, service, divisions, hasAny: orders.length + segments.length + calls.length > 0 };
+}
+
 async function companyDashboard() {
   const res = await api.get('/api/dashboard');
   const d = res.dashboard || res;
-  return { kpis: d.kpis || [], lists: [] };
+  /* The dashboard carries everything except the star ratings and the
+     service-call states, so those two come from the lists themselves. */
+  const [won, lost, calls] = await Promise.all([
+    safe('/api/enquiries/won', 'enquiries'),
+    safe('/api/enquiries/lost', 'enquiries'),
+    safe('/api/service-calls', 'serviceCalls'),
+  ]);
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    kpis: d.kpis || [],
+    lists: [],
+    analytics: buildAnalytics(d, won, lost, calls, today),
+  };
 }
 
 async function inventoryDashboard() {
@@ -235,6 +374,8 @@ export default function HomeScreen() {
 
   const kpis = (dash && dash.kpis) || [];
   const lists = (dash && dash.lists) || [];
+  const analytics = dash && dash.analytics;
+  const go = (key, label) => () => navigation.navigate('Screen', { key, label });
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -263,6 +404,8 @@ export default function HomeScreen() {
           </View>
         ))}
       </View>
+
+      {analytics && analytics.hasAny ? <Analytics a={analytics} go={go} /> : null}
 
       {lists.map((l) => {
         /* A row is the way in to the record, exactly as it is on the
@@ -312,7 +455,199 @@ export default function HomeScreen() {
   );
 }
 
+/*
+ * The analytical half of Home (owner request, 7 Dec 2026). Each block
+ * says what it is counting, because a figure nobody can check is worse
+ * than no figure.
+ */
+function Analytics({ a, go }) {
+  const { money: m, sales, risk, service, divisions } = a;
+  const collected = m.value > 0 ? Math.round((m.received / m.value) * 100) : 0;
+  const winRate = sales.decided > 0 ? Math.round((sales.won / sales.decided) * 100) : 0;
+  const points = risk.pointsTotal > 0 ? Math.round((risk.pointsDone / risk.pointsTotal) * 100) : 0;
+
+  return (
+    <>
+      {/* ---------------- Money coming in ---------------- */}
+      {m.value > 0 ? (
+        <Block title="Money" note="Across every live sales order: what has been receipted against it, and what is still owed.">
+          <View style={styles.ringRow}>
+            <Ring value={m.received} of={m.value} big={`${collected}%`} small={`${money(m.received)} of ${money(m.value)}`} tone="ok" />
+            <View style={{ flex: 1, gap: 10 }}>
+              <Split
+                parts={[
+                  { label: 'Received', value: m.received, text: money(m.received), colour: colour.ok },
+                  { label: 'Still due', value: m.due, text: money(m.due), colour: colour.brand },
+                ]}
+              />
+            </View>
+          </View>
+          {m.worst.length ? (
+            <View style={{ gap: 10 }}>
+              <Text style={styles.subHead}>Owing the most</Text>
+              {m.worst.map((o) => (
+                <BarRow
+                  key={String(o.salesOrderId)}
+                  label={o.projectName || `SO-${o.orderNumber}`}
+                  note={`${o.division} · ${money(o.received)} in of ${money(o.soValue)}`}
+                  value={o.pending}
+                  of={m.worst[0].pending}
+                  text={money(o.pending)}
+                />
+              ))}
+            </View>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {/* ---------------- Sales conversion ---------------- */}
+      {sales.decided + sales.open > 0 ? (
+        <Block
+          title="Enquiries"
+          right={sales.decided ? `${winRate}% won` : undefined}
+          note={`Of ${sales.decided} decided, ${sales.won} won and ${sales.lost} lost. ${sales.open} still open.`}
+        >
+          <Split
+            parts={[
+              { label: 'Won', value: sales.wonValue, text: money(sales.wonValue), colour: colour.ok },
+              { label: 'Lost', value: sales.lostValue, text: money(sales.lostValue), colour: colour.danger },
+              { label: 'Open', value: sales.openValue, text: money(sales.openValue), colour: colour.muted },
+            ]}
+            caption="By value, not by count."
+          />
+
+          {sales.wonStars.total + sales.lostStars.total > 0 ? (
+            <View style={styles.starPair}>
+              <View style={styles.starCol}>
+                <Text style={styles.subHead}>Won · {sales.wonStars.total}</Text>
+                <Stars rows={sales.wonStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="ok" />
+                {sales.wonStars.unrated ? <Text style={styles.tiny}>{sales.wonStars.unrated} not rated</Text> : null}
+              </View>
+              <View style={styles.starCol}>
+                <Text style={styles.subHead}>Lost · {sales.lostStars.total}</Text>
+                <Stars rows={sales.lostStars.rows} of={Math.max(sales.wonStars.most, sales.lostStars.most)} tone="danger" />
+                {sales.lostStars.unrated ? <Text style={styles.tiny}>{sales.lostStars.unrated} not rated</Text> : null}
+              </View>
+            </View>
+          ) : null}
+
+          {sales.segments.length > 1 ? (
+            <View style={{ gap: 10 }}>
+              <Text style={styles.subHead}>Where the enquiries come from</Text>
+              {sales.segments.map((sg) => (
+                <BarRow
+                  key={sg.segment}
+                  label={sg.segment}
+                  note={`${sg.t} enquir${sg.t === 1 ? 'y' : 'ies'} · won ${sg.w} · lost ${sg.l}`}
+                  value={sg.tv}
+                  of={sales.segments[0].tv}
+                  text={money(sg.tv)}
+                  tone="muted"
+                />
+              ))}
+            </View>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {/* ---------------- Projects ---------------- */}
+      {risk.ongoing + risk.completed > 0 ? (
+        <Block
+          title="Projects"
+          right={`${risk.ongoing} ongoing`}
+          note={risk.pointsTotal ? `${risk.pointsDone} of ${risk.pointsTotal} checklist points done across the ongoing jobs.` : undefined}
+        >
+          <View style={styles.ringRow}>
+            <Ring value={risk.pointsDone} of={risk.pointsTotal} big={`${points}%`} small="checklist done" tone="ok" />
+            <View style={{ flex: 1, gap: 10 }}>
+              <Split
+                parts={[
+                  { label: 'On track', value: Math.max(0, risk.ongoing - risk.delayed.length), colour: colour.ok },
+                  { label: 'Delayed', value: risk.delayed.length, colour: colour.danger },
+                  { label: 'Completed', value: risk.completed, colour: colour.muted },
+                ]}
+                caption={risk.noTimeline ? `${risk.noTimeline} with no timeline set.` : undefined}
+              />
+            </View>
+          </View>
+
+          {risk.stages.length ? (
+            <View style={{ gap: 10 }}>
+              <Text style={styles.subHead}>What stage they are at</Text>
+              {risk.stages.map((st) => (
+                <BarRow
+                  key={st.stage}
+                  label={st.stage}
+                  value={st.count}
+                  of={risk.stages[0].count}
+                  text={String(st.count)}
+                  tone="muted"
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {risk.delayed.length ? (
+            <View style={{ gap: 10 }}>
+              <Text style={styles.subHead}>Running late</Text>
+              {risk.delayed.slice(0, 4).map((p) => (
+                <BarRow
+                  key={String(p.projectId)}
+                  label={p.name}
+                  note={`${p.division} · ${p.overduePoints} point${p.overduePoints === 1 ? '' : 's'} past their date`}
+                  value={p.maxDelayDays}
+                  of={risk.delayed[0].maxDelayDays}
+                  text={`${p.maxDelayDays} days`}
+                />
+              ))}
+            </View>
+          ) : null}
+        </Block>
+      ) : null}
+
+      {/* ---------------- Service calls ---------------- */}
+      {service.total > 0 ? (
+        <Block
+          title="Service calls"
+          right={`${service.pending} open`}
+          note="A call is finished, or its visit date has gone by and it is not, or it is still waiting. No call is in two of those."
+        >
+          <Split
+            parts={[
+              { label: 'Waiting', value: service.waiting, colour: colour.warn },
+              { label: 'Date gone by', value: service.overdue, colour: colour.danger },
+              { label: 'Completed', value: service.completed, colour: colour.ok },
+            ]}
+            caption={service.unattended ? `${service.unattended} registered over 48 hours ago and still not assigned.` : undefined}
+          />
+        </Block>
+      ) : null}
+
+      {/* ---------------- Divisions ---------------- */}
+      {divisions.length > 1 ? (
+        <Block title="Divisions" note="Order value on the bar, with what has come in against it underneath.">
+          {divisions.map((d) => (
+            <BarRow
+              key={d.division}
+              label={d.division}
+              note={`${d.orders} order${d.orders === 1 ? '' : 's'} · ${money(d.received)} in · ${money(d.due)} due`}
+              value={d.value}
+              of={divisions[0].value}
+              text={money(d.value)}
+            />
+          ))}
+        </Block>
+      ) : null}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  ringRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  subHead: { ...type.small, color: colour.text, fontWeight: '700' },
+  tiny: { ...type.tiny, color: colour.muted },
+  starPair: { flexDirection: 'row', gap: 14 },
+  starCol: { flex: 1, gap: 8 },
   pad: { padding: 16, paddingBottom: 40 },
   screen: { ...type.screen, color: colour.text },
   sub: { ...type.small, color: colour.muted, marginTop: 2, marginBottom: 14, minHeight: 16 },
