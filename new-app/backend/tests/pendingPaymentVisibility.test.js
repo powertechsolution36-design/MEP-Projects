@@ -1,8 +1,11 @@
 'use strict';
 
 /**
- * A payment is not shown until the work that earns it is signed off
- * (owner decision, 7 Dec 2026):
+ * A payment is not shown until the work that earns it is signed off, and
+ * the advance is never shown at all (owner decisions, 7 Dec 2026):
+ *
+ *   "the first stage is always paid so don't raise it to finance"
+ *
  *
  *   "can i select on which milestone the payment will go to finance and it
  *   should only be seen after the checklist milestone is completed."
@@ -14,8 +17,9 @@
  * "nobody has raised it" are the same statement, and the rule needs no
  * project read.
  *
+ * The advance is collected with the order, so Finance never chases it.
+ *
  * What must NEVER be hidden:
- *   - the advance, which is taken against the order and names no point;
  *   - a milestone left untied, which has to be raised by hand;
  *   - anything part-paid, received or written off -- money that has moved.
  *
@@ -61,11 +65,25 @@ function seed() {
 const byRemark = (rows, text) => rows.find((r) => String(r.remark || '').includes(text));
 const list = (store) => paymentService.listPayments(auth(), {}, store);
 
-test('a milestone taken at a checklist point waits; the advance never does', async () => {
+test('the advance is held because it is paid with the order; a staged milestone because its point is not signed off', async () => {
   const rows = await list(seed());
-  assert.equal(byRemark(rows, 'Advance').awaitingMilestone, false);
-  assert.equal(byRemark(rows, 'After material delivery').awaitingMilestone, true);
-  assert.equal(byRemark(rows, 'After commissioning').awaitingMilestone, true);
+  assert.equal(byRemark(rows, 'Advance').heldFromPending, 'advance');
+  assert.equal(byRemark(rows, 'After material delivery').heldFromPending, 'milestone');
+  assert.equal(byRemark(rows, 'After commissioning').heldFromPending, 'milestone');
+});
+
+test('money on the advance brings it straight back into the list', async () => {
+  const store = seed();
+  store.state.payments[0].partPayments = [{ amount: 50000, date: '2026-12-07', mode: 'UPI' }];
+  const rows = await list(store);
+  assert.equal(byRemark(rows, 'Advance').heldFromPending, null);
+});
+
+test('an advance marked Received is shown', async () => {
+  const store = seed();
+  store.state.payments[0].status = 'Received';
+  const rows = await list(store);
+  assert.equal(byRemark(rows, 'Advance').heldFromPending, null);
 });
 
 test('once it has been raised it is shown', async () => {
@@ -74,22 +92,22 @@ test('once it has been raised it is shown', async () => {
     raisedByUserId: 'u1', raisedByRole: 'admin', raisedDate: '2026-12-07', priority: 'Normal',
   };
   const rows = await list(store);
-  assert.equal(byRemark(rows, 'After material delivery').awaitingMilestone, false);
-  assert.equal(byRemark(rows, 'After commissioning').awaitingMilestone, true);
+  assert.equal(byRemark(rows, 'After material delivery').heldFromPending, null);
+  assert.equal(byRemark(rows, 'After commissioning').heldFromPending, 'milestone');
 });
 
 test('a milestone left untied is shown — nobody could ever release it', async () => {
   const store = seed();
   store.state.salesOrders[0].paymentMilestones[1].checklistPointIndex = null;
   const rows = await list(store);
-  assert.equal(byRemark(rows, 'After material delivery').awaitingMilestone, false);
+  assert.equal(byRemark(rows, 'After material delivery').heldFromPending, null);
 });
 
 test('money that has moved is never hidden', async () => {
   const store = seed();
   store.state.payments[2].partPayments = [{ amount: 10000, date: '2026-12-07', mode: 'UPI' }];
   const rows = await list(store);
-  assert.equal(byRemark(rows, 'After commissioning').awaitingMilestone, false);
+  assert.equal(byRemark(rows, 'After commissioning').heldFromPending, null);
 });
 
 test('a received or written-off milestone is never hidden', async () => {
@@ -98,7 +116,7 @@ test('a received or written-off milestone is never hidden', async () => {
     store.state.payments[1].status = status;
     // eslint-disable-next-line no-await-in-loop
     const rows = await list(store);
-    assert.equal(byRemark(rows, 'After material delivery').awaitingMilestone, false, status);
+    assert.equal(byRemark(rows, 'After material delivery').heldFromPending, null, status);
   }
 });
 
@@ -110,7 +128,7 @@ test('a payment typed in on the ledger has no order and never waits', async () =
     raisedToFinance: null, receivedDate: null, remark: 'typed in',
   });
   const rows = await list(store);
-  assert.equal(byRemark(rows, 'typed in').awaitingMilestone, false);
+  assert.equal(byRemark(rows, 'typed in').heldFromPending, null);
 });
 
 test('hiding a row does not change what the books say', async () => {

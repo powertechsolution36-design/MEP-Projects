@@ -170,13 +170,21 @@ async function getPayment(id, actorAuth, deps) {
  * Anything part-paid, received or written off stays visible whatever its
  * point says: money that has moved is never hidden.
  */
-function awaitsItsMilestone(payment, pointOfMilestone) {
-  if (!payment.salesOrderId) return false;
-  if (payment.status !== 'Pending') return false;
-  if (payment.raisedToFinance) return false;
-  if (computeReceived(payment) > 0) return false;
+function heldFromPending(payment, pointOfMilestone) {
+  if (!payment.salesOrderId) return null;          // typed in on the ledger
+  if (payment.status !== 'Pending') return null;   // received or written off
+  if (payment.raisedToFinance) return null;        // already asked for
+  if (computeReceived(payment) > 0) return null;   // money has moved
+  /*
+   * Owner, 7 Dec 2026: "the first stage is always paid so don't raise it
+   * to finance." The advance is collected with the order, so it is never
+   * work for Finance to chase. It is still a record -- if part of it does
+   * come in later, or somebody marks it Received, the guards above bring
+   * it straight back into the list.
+   */
+  if (Number(payment.milestoneIndex) === 0) return 'advance';
   const point = pointOfMilestone(payment);
-  return point !== null && point !== undefined;
+  return point === null || point === undefined ? null : 'milestone';
 }
 
 function enrichPaymentForDisplay(payment, { orderNumberById, nameById, projectNameById, pointOfMilestone }) {
@@ -216,7 +224,16 @@ function enrichPaymentForDisplay(payment, { orderNumberById, nameById, projectNa
   /* True while the work this milestone is taken at has not been signed
      off. The screens leave such a row out of the pending list; the
      record is still here, so totals and exports are unchanged. */
-  if (pointOfMilestone) out.awaitingMilestone = awaitsItsMilestone(payment, pointOfMilestone);
+  /* Why this row is not in the pending list, or null if it is:
+     'advance'   -- the first stage, paid with the order;
+     'milestone' -- the checklist point it is taken at is not signed off.
+     The RECORD is returned either way, so totals and exports are
+     unchanged by a screen getting quieter. */
+  if (pointOfMilestone) {
+    const held = heldFromPending(payment, pointOfMilestone);
+    out.heldFromPending = held;
+    out.awaitingMilestone = held === 'milestone';   // kept for anything still reading it
+  }
   return out;
 }
 

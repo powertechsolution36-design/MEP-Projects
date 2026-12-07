@@ -49,7 +49,6 @@ export default function PaymentsScreen() {
    * This is the website's own arrangement, with one addition the owner
    * asked for the same day: a stage nobody has raised says so.
    */
-  const [pendingTab, setPendingTab] = useState('manual');   // the website's default
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const toggleGroup = (key) => setOpenGroups((prev) => {
     const next = new Set(prev);
@@ -69,8 +68,8 @@ export default function PaymentsScreen() {
      moment the app raises it to Finance by itself. The server marks
      those `awaitingMilestone`; the records stay in the payload, so the
      outstanding figure still counts the money that is coming. */
-  const waiting = useMemo(() => everything.filter((p) => p.awaitingMilestone), [everything]);
-  const all = useMemo(() => everything.filter((p) => !p.awaitingMilestone), [everything]);
+  const waiting = useMemo(() => everything.filter((p) => p.heldFromPending), [everything]);
+  const all = useMemo(() => everything.filter((p) => !p.heldFromPending), [everything]);
 
   const tabs = useMemo(() => {
     const c = {};
@@ -98,19 +97,20 @@ export default function PaymentsScreen() {
     });
   }, [all, status, q]);
 
-  /* A payment belongs to a sales order when it came off one of its
-     milestones; everything else was raised on this screen. The website
-     splits the pending pile the same way, and only the pending pile. */
+  /* Owner, 7 Dec 2026: "don't create seperation added here and sales
+     order all will fall under 1 pending payment." One list. A sales
+     order is still ONE line with its stages under it -- that is what
+     stopped a job appearing three times -- and a payment raised on this
+     screen is a line of its own in the same list. */
   const onPending = status === 'Pending';
   const pendingManual = useMemo(() => (onPending ? rows.filter((p) => !p.salesOrderId) : []), [rows, onPending]);
   const pendingOrders = useMemo(() => (onPending ? rows.filter((p) => p.salesOrderId) : []), [rows, onPending]);
-  const shownPending = pendingTab === 'orders' ? pendingOrders : pendingManual;
 
   /* One line per sales order, its stages underneath when it is opened.
      A job with three stages was three rows of the same name. */
   const orderGroups = useMemo(() => {
     const byOrder = new Map();
-    for (const p of shownPending) {
+    for (const p of pendingOrders) {
       const key = String(p.salesOrderId || p.id);
       if (!byOrder.has(key)) {
         byOrder.set(key, {
@@ -129,18 +129,20 @@ export default function PaymentsScreen() {
       out.push(g);
     }
     return out;
-  }, [shownPending]);
+  }, [pendingOrders]);
 
   /* What the list actually draws. Off the Pending tab nothing is
      grouped -- the website does not group there either. */
   const display = useMemo(() => {
     if (!onPending) return rows.map((p) => ({ type: 'row', p }));
-    if (pendingTab !== 'orders') return shownPending.map((p) => ({ type: 'row', p }));
-    return orderGroups.flatMap((g) => [
-      { type: 'group', g },
-      ...(openGroups.has(g.key) ? g.rows.map((p) => ({ type: 'row', p, inGroup: true })) : []),
-    ]);
-  }, [onPending, rows, pendingTab, shownPending, orderGroups, openGroups]);
+    return [
+      ...orderGroups.flatMap((g) => [
+        { type: 'group', g },
+        ...(openGroups.has(g.key) ? g.rows.map((p) => ({ type: 'row', p, inGroup: true })) : []),
+      ]),
+      ...pendingManual.map((p) => ({ type: 'row', p })),
+    ];
+  }, [onPending, rows, orderGroups, openGroups, pendingManual]);
 
   /* The website puts a banner above the table so a collection request
      cannot be missed. */
@@ -150,10 +152,8 @@ export default function PaymentsScreen() {
   );
 
   const owed = useMemo(
-    () => (onPending ? shownPending : rows)
-      .filter((p) => p.status === 'Pending')
-      .reduce((s, p) => s + outstanding(p), 0),
-    [rows, shownPending, onPending]
+    () => rows.filter((p) => p.status === 'Pending').reduce((s, p) => s + outstanding(p), 0),
+    [rows]
   );
 
   return (
@@ -161,35 +161,18 @@ export default function PaymentsScreen() {
       <RecordList
         state={state}
         rows={display}
-        count={onPending && pendingTab === 'orders' ? orderGroups.length : (onPending ? shownPending.length : rows.length)}
-        noun={onPending && pendingTab === 'orders' ? 'sales order' : 'payment'}
-        plural={onPending && pendingTab === 'orders' ? 'sales orders' : 'payments'}
+        count={onPending ? orderGroups.length + pendingManual.length : rows.length}
+        noun="payment"
+        plural="payments"
         keyOf={(e) => (e.type === 'group' ? `g-${e.g.key}` : String(e.p.id))}
         search={{ value: q, onChange: setQ, placeholder: 'Search reference, person or phone' }}
-        emptyTitle={
-          onPending
-            ? (pendingTab === 'orders'
-              ? 'No sales order payment is pending.'
-              : 'Nothing pending here. Excellent!')
-            : undefined
-        }
+        emptyTitle={onPending ? 'Nothing pending. Excellent!' : undefined}
         filters={
           <>
             <Chips options={tabs} value={status} onChange={setStatus} />
-            {onPending ? (
-              <Chips
-                options={[
-                  { key: 'manual', label: 'Added here', count: pendingManual.length },
-                  { key: 'orders', label: 'Sales Order', count: pendingOrders.length },
-                ]}
-                value={pendingTab}
-                onChange={setPendingTab}
-                style={{ marginTop: 8 }}
-              />
-            ) : null}
             {onPending && waiting.length ? (
               <Banner
-                text={`${waiting.length} milestone${waiting.length === 1 ? '' : 's'} not shown — the checklist point each is taken at has not been signed off yet.`}
+                text={`${waiting.length} stage${waiting.length === 1 ? '' : 's'} not shown — the advance, paid with the order, and any milestone whose checklist point is not signed off yet.`}
               />
             ) : null}
             {onPending && raised.length ? (

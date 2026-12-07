@@ -62,7 +62,6 @@ export default function PaymentLedger() {
    * milestone payments a sales order raised sit behind their own tab. One
    * table, one set of buttons; only which rows it holds changes.
    */
-  const [pendingTab, setPendingTab] = useState('manual');
 
   const [openRows, setOpenRows] = useState(() => new Set());
   const toggleRow = (id) => setOpenRows((prev) => {
@@ -151,8 +150,8 @@ export default function PaymentLedger() {
      The record is only hidden from the list. It is still in `payments`,
      so Billed, Collected and Outstanding are unchanged and the money
      coming is not quietly written off the books. */
-  const waiting = payments.filter((p) => p.awaitingMilestone);
-  const visible = payments.filter((p) => !p.awaitingMilestone);
+  const waiting = payments.filter((p) => p.heldFromPending);
+  const visible = payments.filter((p) => !p.heldFromPending);
   const filtered = visible.filter(matches);
   // PWA FACT (index.html:3721): milestones a PM has raised sort to the top.
   const pending = filtered
@@ -167,9 +166,14 @@ export default function PaymentLedger() {
   const raised = pending.filter(p => p.raisedToFinance);
   // A payment belongs to a sales order when it was raised from one of its
   // milestones; everything else was typed in on this screen.
+  /* Owner, 7 Dec 2026: "don't create seperation added here and sales
+     order all will fall under 1 pending payment." One list. A sales
+     order is still ONE line with its stages under it -- that is what
+     stopped a job appearing three times -- and a payment typed in here
+     is a line of its own in the same list. */
   const pendingManual = pending.filter((p) => !p.salesOrderId);
   const pendingOrders = pending.filter((p) => p.salesOrderId);
-  const shownPending = pendingTab === 'orders' ? pendingOrders : pendingManual;
+  const shownPending = pending;
 
   /* PWA FACT (index.html:3859-3863): the five KPI cards are computed over
      ALL of the company's payments — the search box narrows the tables, not
@@ -197,7 +201,7 @@ export default function PaymentLedger() {
      was three rows of the same name; it is one row now. */
   const orderGroups = [];
   const byOrder = new Map();
-  for (const p of shownPending) {
+  for (const p of pendingOrders) {
     const key = String(p.salesOrderId || p.id);
     if (!byOrder.has(key)) {
       byOrder.set(key, {
@@ -214,12 +218,13 @@ export default function PaymentLedger() {
     g.raised = g.rows.some((p) => p.raisedToFinance);
     orderGroups.push(g);
   }
-  const displayRows = pendingTab === 'orders'
-    ? orderGroups.flatMap((g) => [
+  const displayRows = [
+    ...orderGroups.flatMap((g) => [
       { type: 'group', g },
       ...(openGroups.has(g.key) ? g.rows.map((p) => ({ type: 'row', p })) : []),
-    ])
-    : shownPending.map((p) => ({ type: 'row', p }));
+    ]),
+    ...pendingManual.map((p) => ({ type: 'row', p })),
+  ];
 
   /* PWA FACT (`receipts`, index.html:3871-3872): every part-payment across
      every milestone, newest payment date first. */
@@ -622,35 +627,15 @@ export default function PaymentLedger() {
           </div>
           {waiting.length > 0 && (
             <p className="muted" style={{ margin: '0 12px 8px', fontSize: 12 }}>
-              {waiting.length} milestone{waiting.length === 1 ? '' : 's'} not shown — the checklist point each is
-              taken at has not been signed off yet. They are still counted in Billed and Outstanding above.
+              {waiting.length} stage{waiting.length === 1 ? '' : 's'} not shown — the advance, which is paid with
+              the order, and any milestone whose checklist point has not been signed off yet. They are still
+              counted in Billed and Outstanding above.
             </p>
           )}
-          <div className="amc-tabs" role="tablist" aria-label="Which pending payments">
-            {[
-              ['manual', 'Added here', pendingManual.length],
-              ['orders', 'Sales Order', pendingOrders.length],
-            ].map(([key, label, n]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={pendingTab === key}
-                className={`amc-tab${pendingTab === key ? ' is-on' : ''}`}
-                onClick={() => setPendingTab(key)}
-              >
-                {label}<span className="amc-tab-n">{n}</span>
-              </button>
-            ))}
-          </div>
           {shownPending.length === 0 ? (
             <div className="empty-state">
               <div className="empty-state-icon">✅</div>
-              <div className="empty-state-title">
-                {pendingTab === 'orders'
-                  ? 'No sales order payment is pending.'
-                  : 'Nothing pending here. Excellent!'}
-              </div>
+              <div className="empty-state-title">Nothing pending. Excellent!</div>
             </div>
           ) : (
             <div className="table-wrap">
