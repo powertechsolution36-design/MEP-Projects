@@ -24,7 +24,13 @@ export const TABS = {
     // Projects, Service Calls and AMC / PM share one tab: five tabs
     // cannot carry twenty-one screens, and these three are the daily work.
     [['projects', 'service', 'pmlist'], 'Work', 'list'],
-    ['stock', 'Stock', 'box'],
+    /*
+     * Owner, 7 Dec 2026: "swap stock for payments." Money is what the
+     * owner opens daily; the stock room is the storekeeper's screen and
+     * he reaches it from More. Admin only -- Finance already carries
+     * Payments on a tab, and no other role has the screen at all.
+     */
+    ['payments', 'Payments', 'money'],
     ['clients', 'Clients', 'user'],
   ],
   sales: [

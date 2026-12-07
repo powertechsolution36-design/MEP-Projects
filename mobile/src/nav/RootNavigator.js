@@ -6,6 +6,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as push from '../lib/push';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -133,6 +134,21 @@ function GroupTab(props) {
 
 function Tabs() {
   const { role } = useAuth();
+  /*
+   * Owner report (7 Dec 2026): the tab labels were sitting under
+   * Android's gesture bar -- "Work", "Stock" and "Clients" with the
+   * home pill drawn straight across them.
+   *
+   * app.json sets edgeToEdgeEnabled, so the system bars overlay the
+   * app rather than reserving space, and this tab bar had a fixed
+   * height of 62 with 6 of padding -- no room for whatever the phone
+   * puts at the bottom. BrandBar already allows for the inset at the
+   * top; this is the same thing at the other end. A phone with
+   * buttons instead of gestures reports a smaller inset, and a phone
+   * with neither reports zero, so the bar is right on all three
+   * rather than padded by a guess.
+   */
+  const insets = useSafeAreaInsets();
   const items = menuForRole(role);
   const byKey = Object.fromEntries(items.map((m) => [m.key, m]));
   const tabs = TABS[role] || [['dash', 'Home', 'home']];
@@ -145,7 +161,13 @@ function Tabs() {
           headerShown: false,
           tabBarActiveTintColor: colour.brand,
           tabBarInactiveTintColor: '#8b94a3',
-          tabBarStyle: { backgroundColor: colour.surface, borderTopColor: colour.line, height: 62, paddingBottom: 6, paddingTop: 6 },
+          tabBarStyle: {
+            backgroundColor: colour.surface,
+            borderTopColor: colour.line,
+            height: 62 + insets.bottom,
+            paddingBottom: 6 + insets.bottom,
+            paddingTop: 6,
+          },
           tabBarLabelStyle: { fontSize: 10.5 },
         }}
       >
