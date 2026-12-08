@@ -239,6 +239,22 @@ function buildQuotationPdf({ company, quotation }) {
     doc.registerFont('S', FONT_SERIF_BOLD);        // address block
     doc.registerFont('SI', FONT_SERIF_BOLD_ITALIC); // tagline
 
+    /*
+     * The signature and the stamp on the "Yours truly" block.
+     *
+     * Owner, 8 Dec 2026: "use 165*57 for both stamp and signature." They
+     * were 110 x 38. Each image is FITTED into this box, so it keeps its
+     * own shape -- a round stamp fills the 57, a wide signature fills the
+     * 165. The two sit side by side with a 16pt gap, and the row below
+     * them (the name and the mobile number) is pushed down by the new
+     * height rather than being overlapped.
+     */
+    const SIG_W = 165;
+    const SIG_H = 57;
+    const SIG_GAP = 16;
+    const SIG_ROW = SIG_H + 4;             // image height plus breathing room
+    const SIG_BLOCK = 50 + SIG_ROW + 2;    // the whole block, images included
+
     const L = doc.page.margins.left;
     const W = doc.page.width - L - doc.page.margins.right;
     const RIGHT = L + W;
@@ -431,7 +447,7 @@ function buildQuotationPdf({ company, quotation }) {
     function signatureBlock({ withApprovals = false, atBottom = false } = {}) {
       const sig = imageBuffer(person.signatureBase64);
       const stamp = imageBuffer(person.stampBase64);
-      const needed = 50 + (sig || stamp ? 44 : 0);
+      const needed = 50 + (sig || stamp ? SIG_BLOCK - 50 : 0);
       ensure(needed);
       /*
        * Owner request (30 Oct 2026): on the covering letter this block sits
@@ -456,17 +472,15 @@ function buildQuotationPdf({ company, quotation }) {
       y = doc.y + 3;
       if (sig || stamp) {
         if (sig) {
-          try { doc.image(sig, L + 8, y, { fit: [110, 38] }); } catch { /* skip unreadable image */ }
+          try { doc.image(sig, L + 8, y, { fit: [SIG_W, SIG_H] }); } catch { /* skip unreadable image */ }
         }
         if (stamp) {
-          /* Owner, 8 Dec 2026: "the stamp size is small make it 3%
-             bigger." 110 x 38 -> 113.3 x 39.14. The block already
-             reserves 42pt of height below this line, so the taller
-             stamp still clears the name underneath it. The signature
-             beside it is unchanged. */
-          try { doc.image(stamp, L + 132, y, { fit: [113.3, 39.14] }); } catch { /* skip unreadable image */ }
+          /* To the right of the signature's box, not on top of it: at the
+             old 110 the two boxes were 132 apart, which no longer clears a
+             165-wide signature. */
+          try { doc.image(stamp, L + 8 + SIG_W + SIG_GAP, y, { fit: [SIG_W, SIG_H] }); } catch { /* skip unreadable image */ }
         }
-        y += 42;
+        y += SIG_ROW;
       }
       if (hasText(person.name)) {
         doc.font('R').fontSize(9).fillColor(C.ink).text(str(person.name), L + 8, y, { width: W * 0.5 });
@@ -714,7 +728,7 @@ function buildQuotationPdf({ company, quotation }) {
 
     const TIGHT = 1;
     const MAX_SHARE = 68;   // beyond this, gaps read as a broken layout
-    const sigBlockHeight = 50 + (imageBuffer(person.signatureBase64) || imageBuffer(person.stampBase64) ? 44 : 0);
+    const sigBlockHeight = imageBuffer(person.signatureBase64) || imageBuffer(person.stampBase64) ? SIG_BLOCK : 50;
     const coverTop = doc.y;
     const coverFloor = pageBottom() - sigBlockHeight - 10;
     const available = coverFloor - coverTop;
