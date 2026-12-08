@@ -42,7 +42,10 @@ const RULES = {
 
   // inventoryService.js
   'inventory.manage':  ['inventory', 'admin'],
-  'inventory.issue':   ['inventory', 'admin', 'solar_pm'],
+  /* Owner request (8 Dec 2026): "add issue material for each login
+     except finance and sales." Issuing only -- the rest of the store
+     is still inventory and admin. */
+  'inventory.issue':   ['inventory', 'admin', 'solar_pm', 'hvac_pm', 'mep_pm', 'engineer', 'service_mgr', 'service_eng'],
 
   // projectService.js
   'project.assign':    ['admin', 'sales'],

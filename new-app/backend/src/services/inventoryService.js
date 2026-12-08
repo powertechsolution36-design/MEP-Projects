@@ -93,7 +93,16 @@ const ISSUED_REPORT_ROLES = Object.freeze(['admin', 'inventory']);
 // menu, so it may issue stock the way admin and the store can. Only issuing
 // — the rest of the store (items, categories, locations, adjustments,
 // transfers) stays with MANAGE_ROLES.
-const ISSUE_ROLES = Object.freeze(['inventory', 'admin', 'solar_pm']);
+//
+// Owner request (8 Dec 2026): "add issue material for each login except
+// finance and sales." So the two other Managers, the engineers and the
+// service side join it. Sales and Finance are left out as he asked, and so
+// is the platform Super Admin, whose menu has no company's stock in it at
+// all. This is issuing only; the rest of the store is unchanged.
+const ISSUE_ROLES = Object.freeze([
+  'inventory', 'admin', 'solar_pm',
+  'hvac_pm', 'mep_pm', 'engineer', 'service_mgr', 'service_eng',
+]);
 const RECIPIENT_ROLES = Object.freeze(['sales', 'hvac_pm', 'solar_pm', 'mep_pm', 'engineer', 'inventory', 'service_mgr', 'service_eng', 'finance']);
 const UNITS = Object.freeze(['Nos', 'Mtr', 'Kg', 'Set', 'Box', 'Roll', 'Ltr']);
 const ADJUSTMENT_TYPES = Object.freeze(['Purchase In', 'Opening Stock', 'Damage / Write-off', 'Adjustment']);

@@ -1,6 +1,6 @@
 /* GENERATED FILE -- do not edit.
  * Written by scripts/generate-menu.js from
- * new-app/frontend/src/nav/menuConfig.js on 2026-12-03.
+ * new-app/frontend/src/nav/menuConfig.js on 2026-12-08.
  * Change the web app's menu, then run: npm run menu
  */
 export const ROLE_LABELS = {
@@ -256,6 +256,11 @@ export const MENUS = {
       "path": "/inventory/stock"
     },
     {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
+    },
+    {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
@@ -385,6 +390,11 @@ export const MENUS = {
       "path": "/daily-tasks"
     },
     {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
+    },
+    {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
@@ -405,6 +415,11 @@ export const MENUS = {
       "key": "dailyTasks",
       "label": "Daily Tasks",
       "path": "/daily-tasks"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     },
     {
       "key": "mymaterial",
@@ -481,6 +496,11 @@ export const MENUS = {
       "path": "/contracts"
     },
     {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
+    },
+    {
       "key": "stock",
       "label": "Stock",
       "path": "/inventory/stock"
@@ -506,6 +526,11 @@ export const MENUS = {
       "key": "dailyTasks",
       "label": "Daily Tasks",
       "path": "/daily-tasks"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     },
     {
       "key": "mymaterial",

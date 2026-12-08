@@ -69,7 +69,6 @@ export default function PaymentsScreen() {
      moment the app raises it to Finance by itself. The server marks
      those `awaitingMilestone`; the records stay in the payload, so the
      outstanding figure still counts the money that is coming. */
-  const waiting = useMemo(() => everything.filter((p) => p.heldFromPending), [everything]);
   const all = useMemo(() => everything.filter((p) => !p.heldFromPending), [everything]);
 
   const tabs = useMemo(() => {
@@ -181,11 +180,17 @@ export default function PaymentsScreen() {
         filters={
           <>
             <Chips options={tabs} value={status} onChange={setStatus} />
-            {onPending && waiting.length ? (
-              <Banner
-                text={`${waiting.length} stage${waiting.length === 1 ? '' : 's'} not shown — the advance, paid with the order, and any milestone whose checklist point is not signed off yet.`}
-              />
-            ) : null}
+            {/*
+              * Owner, 8 Dec 2026: "don't show this text."
+              *
+              * The note that said how many stages were being held back
+              * is gone. The rule behind it has not changed -- the
+              * advance is paid with the order, and a milestone appears
+              * here only once its checklist point is signed off -- it
+              * just no longer announces itself at the top of the list
+              * every time he opens it; the held stages are simply left
+              * out of the list, quietly.
+              */}
             {onPending && raised.length ? (
               <Banner
                 tone="danger"

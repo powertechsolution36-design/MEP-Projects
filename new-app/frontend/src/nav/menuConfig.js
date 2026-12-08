@@ -96,6 +96,9 @@ export const MENUS = {
     ['myservice', '🛠️ My Service Tasks', '/my-service-tasks'],
     ['dailyTasks', '✅ Daily Tasks', '/daily-tasks'],
     ['stock', '📦 Stock', '/inventory/stock'],
+    /* Owner request (8 Dec 2026): "add issue material for each login
+       except finance and sales." */
+    ['invissue', '📤 Issue Material', '/inventory/issue'],
     ['checklists', '✅ Checklist Template', '/checklists'],
   ],
   /**
@@ -133,11 +136,17 @@ export const MENUS = {
     ['sos', '🧾 Sales Orders', '/sales-orders'],
     ['myservice', '🛠️ My Service Tasks', '/my-service-tasks'],
     ['dailyTasks', '✅ Daily Tasks', '/daily-tasks'],
+    /* Owner request (8 Dec 2026): "add issue material for each login
+       except finance and sales." */
+    ['invissue', '📤 Issue Material', '/inventory/issue'],
     ['checklists', '✅ Checklist Template', '/checklists'],
   ],
   engineer: [
     ['dash', '🏠 My Work', '/'],
     ['dailyTasks', '✅ Daily Tasks', '/daily-tasks'],
+    /* Owner request (8 Dec 2026): "add issue material for each login
+       except finance and sales." */
+    ['invissue', '📤 Issue Material', '/inventory/issue'],
     ['mymaterial', '📦 My Material', '/my-material'],
   ],
   inventory: [
@@ -157,11 +166,17 @@ export const MENUS = {
     ['clients', '🏢 Clients', '/clients'],
     ['service', '🛠️ Service Calls', '/service-calls'],
     ['pmlist', '🔁 AMC / PM List', '/contracts'],
+    /* Owner request (8 Dec 2026): "add issue material for each login
+       except finance and sales." */
+    ['invissue', '📤 Issue Material', '/inventory/issue'],
     ['stock', '📦 Stock', '/inventory/stock'],
   ],
   service_eng: [
     ['dash', '🏠 My Service Jobs', '/'],
     ['dailyTasks', '✅ Daily Tasks', '/daily-tasks'],
+    /* Owner request (8 Dec 2026): "add issue material for each login
+       except finance and sales." */
+    ['invissue', '📤 Issue Material', '/inventory/issue'],
     ['mymaterial', '📦 My Material', '/my-material'],
   ],
   finance: [
