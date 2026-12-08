@@ -19,6 +19,7 @@ import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 import { useSort, modesFor } from '../components/sort';
+import { openDocument } from '../lib/openDoc';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
 /* The three papers the website can produce for a contract
@@ -157,7 +158,7 @@ function ContractSheet({ contract, onClose, onChanged }) {
       const r = await api.get(`/api/contracts/${x.id}/letter-link`);
       const t = r && r.letterToken;
       if (!t) throw new Error('No letter is available for this contract yet.');
-      await Linking.openURL(`${baseUrl}/api/public/amc-letters/${t}`);
+      await openDocument(`${baseUrl}/api/public/amc-letters/${t}`);
     } catch (e) { setErr((e && e.message) || 'Could not open the letter.'); }
     finally { setBusy(''); }
   };

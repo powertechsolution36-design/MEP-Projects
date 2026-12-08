@@ -6,6 +6,7 @@
  * editing this file. Anything the website adds that is not named in a
  * group lands in "Anything else" rather than disappearing.
  */
+import { useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, Alert, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../auth/AuthContext';
@@ -13,6 +14,7 @@ import { menuForRole, ROLE_LABELS } from '../nav/menu.generated';
 import { tabKeys } from '../nav/placement';
 import NavIcon from '../components/NavIcon';
 import { colour, radius, type, shadow } from '../theme';
+import * as push from '../lib/push';
 
 /* Which drawn icon suits which menu item. No two items inside the same
    group share one, which is the whole point -- four identical ticks in
@@ -73,6 +75,10 @@ export default function MoreScreen() {
 
   const open = (m) => nav.navigate('Screen', { key: m.key, label: m.label, path: m.path });
 
+  const [test, setTest] = useState('');
+  const [testing, setTesting] = useState(false);
+  const on = push.status().ok;
+
   return (
     <ScrollView style={{ flex: 1, backgroundColor: colour.bg }} contentContainerStyle={styles.pad}>
       <Text style={styles.screen}>More</Text>
@@ -95,6 +101,36 @@ export default function MoreScreen() {
           </View>
         </View>
       ))}
+
+      {/*
+        * Owner, 8 Dec 2026: "still don't receive notification in the
+        * mobile app."
+        *
+        * Everything in lib/push.js is deliberately silent so that a
+        * phone with notifications switched off can still sign in. The
+        * cost was that nobody could see why nothing arrived. This says
+        * it plainly, and the button sends one so the whole chain --
+        * phone, Expo, Android -- either works or says what stopped it.
+        */}
+      <Text style={styles.section}>Notifications</Text>
+      <View style={styles.card}>
+        <Row label="Status" value={on ? 'On' : 'Off'} />
+        <View style={styles.noteRow}>
+          <Text style={styles.note}>{test || push.statusText()}</Text>
+        </View>
+        <Pressable
+          style={({ pressed }) => [styles.testBtn, pressed && { opacity: 0.7 }]}
+          disabled={testing}
+          onPress={async () => {
+            setTesting(true); setTest('Sending…');
+            const r = await push.sendTest();
+            setTest(r.detail);
+            setTesting(false);
+          }}
+        >
+          <Text style={styles.testText}>{testing ? 'Sending…' : 'Send a test notification'}</Text>
+        </Pressable>
+      </View>
 
       <Text style={styles.section}>Account</Text>
       <View style={styles.card}>
@@ -141,5 +177,13 @@ const styles = StyleSheet.create({
   rowLabel: { ...type.body, color: colour.muted },
   rowValue: { ...type.body, color: colour.text, fontWeight: '600' },
   signOut: { marginTop: 18, borderWidth: 1, borderColor: colour.line, borderRadius: radius.sm, paddingVertical: 12, alignItems: 'center' },
+  noteRow: { paddingHorizontal: 14, paddingBottom: 12 },
+  note: { ...type.tiny, color: colour.muted, lineHeight: 17 },
+  testBtn: {
+    borderTopWidth: 1, borderTopColor: colour.line,
+    paddingVertical: 13, alignItems: 'center',
+  },
+  testText: { ...type.small, color: colour.brand, fontWeight: '700' },
+
   signOutText: { ...type.body, color: colour.brand, fontWeight: '600' },
 });

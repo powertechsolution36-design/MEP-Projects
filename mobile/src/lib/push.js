@@ -61,6 +61,32 @@ function projectId() {
 }
 
 let current = null;   // the token this phone last registered
+/*
+ * What happened the last time this phone tried to register.
+ *
+ * Owner, 8 Dec 2026: "still don't receive notification in the mobile
+ * app." Every failure in this file is swallowed on purpose -- a phone
+ * with notifications off must still sign in -- but that left nobody,
+ * him included, able to see WHY nothing arrives. The result is kept
+ * here so the More screen can say it plainly.
+ */
+let lastResult = { ok: false, reason: 'not-tried' };
+
+/** What the last register() came back with. Never throws. */
+export function status() { return lastResult; }
+
+/* The plain-English version of each reason, for the More screen. */
+export function statusText(r) {
+  const res = r || lastResult;
+  if (res.ok) return 'On — this phone is registered';
+  return {
+    'not-tried': 'Not set up yet — sign out and in again',
+    simulator: 'Not available on a simulator',
+    denied: 'Off — Android permission was refused. Turn notifications on for MEP Projects in Android Settings, then sign out and in again.',
+    'no-project-id': 'Not available in this build (no Expo project id)',
+    'no-token': 'Android would not give this phone a notification token',
+  }[res.reason] || `Off — ${res.reason}`;
+}
 
 /**
  * Ask for permission, get this phone's Expo token, and tell the server
@@ -79,7 +105,8 @@ export async function register() {
      * fails at getExpoPushTokenAsync below and is reported, not hidden.
      */
     if (!Device.isDevice && Platform.OS !== 'android') {
-      return { ok: false, reason: 'simulator' };
+      lastResult = { ok: false, reason: 'simulator' };
+      return lastResult;
     }
     await ensureChannel();
 
@@ -90,19 +117,63 @@ export async function register() {
       const asked = await Notifications.requestPermissionsAsync();
       granted = asked.granted;
     }
-    if (!granted) return { ok: false, reason: 'denied' };
+    if (!granted) { lastResult = { ok: false, reason: 'denied' }; return lastResult; }
 
     const id = projectId();
-    if (!id) return { ok: false, reason: 'no-project-id' };
+    if (!id) { lastResult = { ok: false, reason: 'no-project-id' }; return lastResult; }
 
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
-    if (!token) return { ok: false, reason: 'no-token' };
+    if (!token) { lastResult = { ok: false, reason: 'no-token' }; return lastResult; }
 
     await api.post('/api/push-devices', { token, platform: Platform.OS });
     current = token;
-    return { ok: true, token };
+    lastResult = { ok: true, token };
+    return lastResult;
   } catch (err) {
-    return { ok: false, reason: (err && err.message) || 'failed' };
+    lastResult = { ok: false, reason: (err && err.message) || 'failed' };
+    return lastResult;
+  }
+}
+
+/**
+ * Send this phone one notification, straight through the Expo push
+ * service, and report exactly what came back.
+ *
+ * This is the only way to tell the three possible failures apart from
+ * the phone itself:
+ *   - the phone never registered            -> says so before sending
+ *   - Expo cannot reach Android for this app -> Expo answers with the
+ *     reason, which is nearly always that the FCM V1 service account
+ *     key has not been uploaded with `eas credentials`
+ *   - everything works and the notification simply arrives
+ *
+ * It does not go through our server on purpose: that leg is already
+ * proven by pushDelivery.test.js, and leaving it out means a test still
+ * works when the server is unreachable.
+ */
+export async function sendTest() {
+  if (!current) return { ok: false, detail: statusText() };
+  try {
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        to: current,
+        title: 'MEP Projects',
+        body: 'Notifications are working on this phone.',
+        channelId: 'default',
+        sound: 'default',
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    const d = json && json.data;
+    if (d && d.status === 'ok') return { ok: true, detail: 'Sent. It should appear in a moment.' };
+    const err = (d && (d.message || d.details?.error))
+      || (json && json.errors && json.errors[0] && json.errors[0].message)
+      || `Expo answered ${res.status}`;
+    return { ok: false, detail: err };
+  } catch (err) {
+    return { ok: false, detail: (err && err.message) || 'Could not reach the notification service.' };
   }
 }
 

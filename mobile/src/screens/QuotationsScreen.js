@@ -25,6 +25,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { whatsappUrl, displayNumber } from '../lib/whatsapp';
 import { useSort, modesFor } from '../components/sort';
+import { openDocument } from '../lib/openDoc';
 import {
   quotationTotals, quotationProblem, lineTotal, priced,
   GST_RATES, ROW_TYPES, ROW_LABEL, EMPTY_LINE,
@@ -237,7 +238,7 @@ function QuotationSheet({ id, seed, role, navigation, onClose, onEdit, onChanged
     try {
       const link = pdfUrl || linkOf(await api.get(`/api/quotations/${x.id}/pdf-link`));
       if (!link) throw new Error('The server did not return a link.');
-      await Linking.openURL(link);
+      await openDocument(link);
     } catch (e) { setErr((e && e.message) || 'Could not open the PDF.'); }
     finally { setBusy(''); }
   };

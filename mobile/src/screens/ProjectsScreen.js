@@ -18,6 +18,7 @@ import { Card, Pill, Chips, Button, Banner, Row } from '../components/ui';
 import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { PhotoPicker } from '../components/PhotoPicker';
+import { openDocument } from '../lib/openDoc';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, rupees, divisionTabs, textOf } from '../lib/format';
 import { useSort, modesFor } from '../components/sort';
@@ -260,13 +261,23 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
             <Text style={styles.heading}>THE PROJECT</Text>
             {/* The quotation the site was won on, as on the website
                 (ProjectDetail openQuotation): a tokenised public link. */}
+            {/* Opened in a Custom Tab, not handed to Android -- see
+                lib/openDoc.js. And NOT through send(), which closes this
+                sheet and reloads the list when it finishes: reading a
+                quotation changes nothing, so the sheet stays open and
+                the project is still there when the tab is closed. */}
             <Button label={busy === 'quote' ? 'Opening…' : 'Open the quotation'} tone="plain" disabled={!!busy}
-              onPress={() => send('quote', async () => {
-                const r = await api.get(`/api/projects/${p.id}/quotation-pdf-link`);
-                const t = r && r.pdfToken;
-                if (!t) throw new Error('No PDF is available for this quotation.');
-                await Linking.openURL(`${baseUrl}/api/public/quotations/${t}`);
-              }, 'Could not open the quotation.')} />
+              onPress={async () => {
+                setErr(''); setBusy('quote');
+                try {
+                  const r = await api.get(`/api/projects/${p.id}/quotation-pdf-link`);
+                  const t = r && r.pdfToken;
+                  if (!t) throw new Error('No PDF is available for this quotation.');
+                  await openDocument(`${baseUrl}/api/public/quotations/${t}`);
+                } catch (e) {
+                  setErr((e && e.message) || 'Could not open the quotation.');
+                } finally { setBusy(''); }
+              }} />
             <Button label="Add a checklist point" tone="plain" onPress={() => setForm({ kind: 'addPoint' })} />
             <Button label="Apply a checklist template" tone="plain" onPress={() => setForm({ kind: 'applyTemplate' })} />
             <Button label="Set the target dates" tone="plain" onPress={() => setForm({ kind: 'timeline' })} />

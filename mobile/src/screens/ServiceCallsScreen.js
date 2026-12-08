@@ -20,6 +20,7 @@ import SignaturePad from '../components/SignaturePad';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 import { useSort, modesFor } from '../components/sort';
+import { openDocument } from '../lib/openDoc';
 
 const STATUSES = ['Registered', 'Assigned', 'Scheduled', 'Completed'];
 /* The server checks the gas against this list. */
@@ -287,7 +288,7 @@ function CallSheet({ call, onClose, onChanged }) {
         ? `${baseUrl}/api/public/service-reports/${token}`
         : (res && (res.url || res.link));
       if (!link) throw new Error('The server did not return a link.');
-      await Linking.openURL(link.startsWith('http') ? link : baseUrl + link);
+      await openDocument(link.startsWith('http') ? link : baseUrl + link);
     } catch (e) { setErr((e && e.message) || 'Could not open the report.'); }
     finally { setBusy(false); }
   };
