@@ -10,6 +10,7 @@ import { readCache, writeCache, ago } from '../api/cache';
 import Loading from './Loading';
 import { Banner, Empty, Search, Row, Pill } from './ui';
 import { colour, radius, type } from '../theme';
+import { useSheetLift } from './forms';
 
 /**
  * load() must return the rows. Anything it throws is treated as "no
@@ -125,11 +126,15 @@ export function RecordList({
 
 /** The bottom sheet a row opens: title, status, then blocks of rows. */
 export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, actions }) {
+  /* Lifted clear of the soft keyboard -- see useSheetLift. A hook
+     cannot sit after an early return, so it goes above the guard. */
+  const lift = useSheetLift('88%');
   if (!open) return null;
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, lift]}>
         <View style={styles.grabber} />
         <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
           <Text style={styles.title}>{title}</Text>
@@ -167,7 +172,7 @@ const styles = StyleSheet.create({
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%',
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },

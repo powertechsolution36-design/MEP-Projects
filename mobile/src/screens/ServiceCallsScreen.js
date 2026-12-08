@@ -15,7 +15,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner, Segments } from '../components/ui';
 import { Select, PickerModal, Field as PickField } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete, confirmAction } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, confirmAction, DateField, TimeField } from '../components/forms';
 import SignaturePad from '../components/SignaturePad';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
@@ -687,8 +687,8 @@ function ComplaintForm({ onClose, onDone }) {
       />
       <Field label="The complaint" value={complaint} onChange={setComplaint}
         placeholder="What is wrong, in the customer's words" multiline />
-      <Field label="Appointment date" value={appointmentDate} onChange={setApptDate} placeholder="YYYY-MM-DD" />
-      <Field label="Time" value={appointmentTime} onChange={setApptTime} placeholder="10:00" />
+      <DateField label="Appointment date" value={appointmentDate} onChange={setApptDate} />
+      <TimeField label="Time" value={appointmentTime} onChange={setApptTime} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Registering…' : 'Register the complaint'} onPress={save} disabled={busy} />
     </FormSheet>
@@ -750,8 +750,8 @@ function PmForm({ onClose, onDone }) {
               note: v.completedDate ? 'already done' : 'due',
             }))]} />
       ) : null}
-      <Field label="Visit date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
-      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      <DateField label="Visit date" value={date} onChange={setDate} />
+      <TimeField label="Time" value={time} onChange={setTime} />
       <Field label="What the visit is for" value={note} onChange={setNote}
         placeholder="Preventive maintenance visit" multiline />
       {err ? <Banner text={err} tone="danger" /> : null}
@@ -794,8 +794,8 @@ function AssignForm({ call, onClose, onDone }) {
         placeholder={engineers.loading ? 'Loading engineers…' : 'Choose'}
         options={list.map((e) => ({ key: String(e.id), label: e.name, note: e.role }))}
       />
-      <Field label="Appointment date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
-      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      <DateField label="Appointment date" value={date} onChange={setDate} />
+      <TimeField label="Time" value={time} onChange={setTime} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Assigning…' : 'Assign the call'} onPress={save} disabled={busy} />
     </FormSheet>
@@ -849,8 +849,8 @@ function RescheduleForm({ call, onClose, onDone }) {
         value={date}
         onChange={setDate}
       />
-      <Field label="New date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
-      <Field label="Time" value={time} onChange={setTime} placeholder="10:00" />
+      <DateField label="New date" value={date} onChange={setDate} />
+      <TimeField label="Time" value={time} onChange={setTime} />
       <Field label="Reason (optional)" value={reason} onChange={setReason} placeholder="Client asked for another day" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Moving…' : 'Move the visit'} onPress={save} disabled={busy} />

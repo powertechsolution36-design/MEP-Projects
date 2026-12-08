@@ -9,6 +9,7 @@ import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Pill, Button, Banner, Chips } from '../components/ui';
 import { colour, radius, type } from '../theme';
+import { useSheetLift } from '../components/forms';
 
 function balanceOf(i) {
   return Math.max(0, (Number(i.quantityIssued) || 0) - (Number(i.quantityReturned) || 0) - (Number(i.quantityUsed) || 0));
@@ -108,10 +109,13 @@ function AskSheet({ issue, onClose, onDone }) {
     finally { setBusy(false); }
   };
 
+  /* Lifted clear of the soft keyboard -- see useSheetLift. */
+  const lift = useSheetLift('80%');
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, lift]}>
         <View style={styles.grabber} />
         <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
           <View>
@@ -148,7 +152,7 @@ const styles = StyleSheet.create({
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '80%',
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },

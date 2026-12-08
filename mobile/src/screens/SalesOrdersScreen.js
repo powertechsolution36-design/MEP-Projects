@@ -15,7 +15,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
@@ -238,7 +238,7 @@ function RaiseForm({ order, onClose, onDone }) {
           label: m.description || `Milestone ${k + 1}`,
           note: textOf(rupees(m.amount), m.received ? 'already received' : null),
         }))} />
-      <Field label="Collect by" value={dueByDate} onChange={setDue} placeholder="YYYY-MM-DD" />
+      <DateField label="Collect by" value={dueByDate} onChange={setDue} />
       <Select label="Priority" value={priority} onChange={setPriority}
         options={[{ key: 'Normal', label: 'Normal' }, { key: 'Urgent', label: 'Urgent' }]} />
       <Field label="Note for finance" value={note} onChange={setNote} multiline />
@@ -380,8 +380,8 @@ function OrderForm({ mode, order, enquiryId, onClose, onDone }) {
       <Field label="Project name" value={projectName} onChange={setName} />
       <Select label="Division" value={division} onChange={setDivision} options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
       <Field label="Site address" value={siteAddress} onChange={setSite} multiline />
-      <Field label="Starts" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="Ends" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <DateField label="Starts" value={startDate} onChange={setStart} />
+      <DateField label="Ends" value={endDate} onChange={setEnd} />
       <Field label="Sales team" value={salesTeam} onChange={setSales} />
       <Field label="Project team" value={projectTeam} onChange={setTeam} />
       <Field label="Total cost" value={totalCost} onChange={setTotal} keyboard="numeric" />

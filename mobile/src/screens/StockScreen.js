@@ -18,7 +18,7 @@ import { can } from '../lib/can';
 import Loading from '../components/Loading';
 import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row, Button } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, confirmDelete } from '../components/forms';
+import { FormSheet, Field, confirmDelete, useSheetLift } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import {
   ITEM_DIVISIONS, ITEM_GROUPS, UNSORTED, UNSHELVED, SUB_TABS_BY_GROUP, PM_DIVISION,
@@ -276,14 +276,18 @@ function ItemRow({ item, onPress }) {
 function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjust, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /* Lifted clear of the soft keyboard -- see useSheetLift. A hook
+     cannot sit after an early return, so it goes above the guard. */
+  const lift = useSheetLift('86%');
   if (!item) return null;
   const state = stockState(item);
   const stock = item.stockByLocation || {};
   const places = Object.entries(stock).filter(([, v]) => Number(v) !== 0);
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, lift]}>
         <View style={styles.grabber} />
         <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
           <Text style={styles.sheetTitle}>{item.name}</Text>
@@ -530,7 +534,7 @@ const styles = StyleSheet.create({
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '86%',
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },

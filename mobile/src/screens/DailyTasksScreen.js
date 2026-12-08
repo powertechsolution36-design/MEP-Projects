@@ -13,7 +13,7 @@ import { useAuth } from '../auth/AuthContext';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field } from '../components/forms';
+import { FormSheet, Field, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, toneFor, textOf } from '../lib/format';
 
@@ -251,7 +251,7 @@ function AssignForm({ onClose, onDone }) {
       />
       <Field label="Task" value={title} onChange={setTitle} placeholder="What has to be done" />
       <Field label="Detail" value={description} onChange={setDescription} placeholder="Optional" multiline />
-      <Field label="For which day" value={date} onChange={setDate} placeholder="Leave blank for today (YYYY-MM-DD)" />
+      <DateField label="For which day" value={date} onChange={setDate} placeholder="Today" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Assigning…' : 'Assign it'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />

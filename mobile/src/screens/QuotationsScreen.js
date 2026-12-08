@@ -18,7 +18,7 @@ import { api, baseUrl } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 import { useAuth } from '../auth/AuthContext';
@@ -599,8 +599,8 @@ function ConvertForm({ quotation, onClose, onDone }) {
       <Select label="Division" value={division} onChange={setDivision}
         options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
       <Field label="Project name" value={projectName} onChange={setProjectName} />
-      <Field label="Starts" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="Ends" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <DateField label="Starts" value={startDate} onChange={setStart} />
+      <DateField label="Ends" value={endDate} onChange={setEnd} />
       <Field label="Site address" value={siteAddress} onChange={setSite} multiline />
 
       <Text style={styles.group}>Contact 1</Text>
@@ -998,7 +998,7 @@ function QuotationForm({ mode, quotation, enquiryId: enquiryParam, onClose, onDo
       <Text style={styles.group}>Quotation details</Text>
       <Select label="Division" value={division} onChange={chooseDivision}
         options={DIVISIONS.map((d) => ({ key: d, label: d }))} />
-      <Field label="Date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <DateField label="Date" value={date} onChange={setDate} />
       {maySeeEnquiries ? (
         <Select label="Against which enquiry" value={enquiryId}
           onChange={(v) => {

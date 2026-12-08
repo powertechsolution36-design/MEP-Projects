@@ -15,7 +15,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
 
@@ -307,7 +307,7 @@ function PaymentForm({ contract, onClose, onDone }) {
     <FormSheet title="Record the AMC payment" onClose={onClose} height="76%">
       <Field label="Amount paid" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
       <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
-      <Field label="Paid on" value={paidOn} onChange={setPaidOn} placeholder="Leave blank for today (YYYY-MM-DD)" />
+      <DateField label="Paid on" value={paidOn} onChange={setPaidOn} placeholder="Today" />
       <Field label="Reference" value={reference} onChange={setReference} placeholder="UTR, cheque number" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Record it'} onPress={save} disabled={busy} />
@@ -359,7 +359,7 @@ function VisitForm({ contract, onClose, onDone }) {
         onChange={setIdx}
         options={open.map((x) => ({ key: String(x.i), label: x.v.month || `Visit ${x.i + 1}` }))}
       />
-      <Field label="Done on" value={date} onChange={setDate} placeholder="Leave blank for today (YYYY-MM-DD)" />
+      <DateField label="Done on" value={date} onChange={setDate} placeholder="Today" />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Mark it done'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
@@ -485,8 +485,8 @@ function ContractForm({ mode, contract, onClose, onDone }) {
       <Field label="Make" value={make} onChange={setMake} placeholder="Samsung" />
       <Field label="Model" value={equipmentModel} onChange={setModel} />
       <Field label="Equipment type" value={equipmentType} onChange={setEquipType} placeholder="VRF, chiller, split" />
-      <Field label="Starts" value={start} onChange={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="Ends" value={end} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <DateField label="Starts" value={start} onChange={setStart} />
+      <DateField label="Ends" value={end} onChange={setEnd} />
       <Field label="Value" value={amount} onChange={setAmount} keyboard="numeric" />
       <Rows label="People" rows={contacts} onChange={setContacts}
         blank={{ name: '', designation: '', phone: '' }} addLabel="Add a person"
@@ -531,8 +531,8 @@ function RenewForm({ contract, onClose, onDone }) {
   return (
     <FormSheet title="Renew the contract" onClose={onClose} height="72%">
       <Banner text={`The current one ends ${when(contract.endDate, { year: 'numeric' })}.`} />
-      <Field label="New start" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="New end" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <DateField label="New start" value={startDate} onChange={setStart} />
+      <DateField label="New end" value={endDate} onChange={setEnd} />
       <Field label="Value" value={amount} onChange={setAmount} keyboard="numeric" />
       <Select label="Type" value={amcType} onChange={setAmcType} options={AMC_TYPES.map((t) => ({ key: t, label: t }))} />
       {err ? <Banner text={err} tone="danger" /> : null}

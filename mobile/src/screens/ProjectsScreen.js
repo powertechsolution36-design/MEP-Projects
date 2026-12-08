@@ -16,7 +16,7 @@ import SignaturePad from '../components/SignaturePad';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner, Row } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, rupees, divisionTabs, textOf } from '../lib/format';
@@ -535,8 +535,8 @@ function PointForm({ project, index, point, busy, err, send, onClose }) {
       {isPM ? (
         <>
           <Text style={styles.heading}>DATES</Text>
-          <Field label="Target date" value={target} onChange={setTarget} placeholder="YYYY-MM-DD" />
-          <Field label="Completed date" value={completed} onChange={setCompleted} placeholder="YYYY-MM-DD" />
+          <DateField label="Target date" value={target} onChange={setTarget} />
+          <DateField label="Completed date" value={completed} onChange={setCompleted} />
           <Button label={busy === 'dates' ? 'Saving…' : 'Save the dates'} tone="plain" disabled={!!busy}
             onPress={() => send('dates',
               () => api.patch(`${base}/target-date`, {
@@ -626,9 +626,9 @@ function TimelineForm({ send, busy, err, project, onClose }) {
 
   return (
     <FormSheet title="Set the target dates" onClose={onClose}>
-      <Field label="Project start" value={start} onChange={setStart} placeholder="YYYY-MM-DD" />
+      <DateField label="Project start" value={start} onChange={setStart} />
       {list.map((c, i) => (
-        <Field key={i} label={`${i + 1}. ${c.text}`} value={dates[i]} onChange={setAt(i)} placeholder="YYYY-MM-DD" />
+        <DateField key={i} label={`${i + 1}. ${c.text}`} value={dates[i]} onChange={setAt(i)} />
       ))}
       {err}
       <Button label={busy ? 'Saving…' : 'Save the timeline'} disabled={!!busy}
@@ -709,7 +709,7 @@ function UpdateForm({ send, busy, err, id, onClose }) {
       <Field label="What was done" value={actionDone} onChange={setActionDone}
         placeholder="Chiller set, primary piping started" multiline />
       <Field label="Next action" value={nextAction} onChange={setNextAction} placeholder="Insulation" />
-      <Field label="Next action date" value={nextActionDate} onChange={setNextActionDate} placeholder="YYYY-MM-DD" />
+      <DateField label="Next action date" value={nextActionDate} onChange={setNextActionDate} />
       <Select label="Show this to the customer" value={share} onChange={setShare}
         options={[{ key: 'no', label: 'No — internal' }, { key: 'yes', label: 'Yes — on their portal' }]} />
       {share === 'yes' ? (
@@ -774,7 +774,7 @@ function ChallanForm({ send, busy, err, id, onClose }) {
     <FormSheet title="Raise a delivery challan" onClose={onClose}>
       <Field label="Challan number" value={challanNumber} onChange={setChallanNumber}
         placeholder="Leave blank and the next one is used" />
-      <Field label="Date" value={date} onChange={setDate} placeholder="Leave blank for today (YYYY-MM-DD)" />
+      <DateField label="Date" value={date} onChange={setDate} placeholder="Today" />
       <Field label="Received by" value={receivedByName} onChange={setReceivedByName} placeholder="Who signed for it" />
       <Rows label="Material" rows={items} onChange={setItems}
         blank={{ materialName: '', quantity: '', unit: 'Nos', returnable: 'no' }}

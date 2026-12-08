@@ -37,7 +37,8 @@
           "color": "#f52000",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ]
   }
 }

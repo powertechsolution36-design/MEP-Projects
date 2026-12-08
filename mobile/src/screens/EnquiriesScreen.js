@@ -14,7 +14,7 @@ import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { useAuth } from '../auth/AuthContext';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, confirmDelete } from '../components/forms';
+import { FormSheet, Field, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
 
@@ -346,7 +346,7 @@ function FollowUpForm({ enquiry, onClose, onDone }) {
     <FormSheet title="Log a follow-up" onClose={onClose}>
       <Field label="What was done" value={done} onChange={setDone} placeholder="Called, sent the revised offer" />
       <Field label="Next action (optional)" value={next} onChange={setNext} placeholder="Site visit" />
-      <Field label="Next action date (optional)" value={nextDate} onChange={setNextDate} placeholder="YYYY-MM-DD" />
+      <DateField label="Next action date (optional)" value={nextDate} onChange={setNextDate} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Save follow-up'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />

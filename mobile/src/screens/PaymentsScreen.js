@@ -13,7 +13,7 @@ import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows, confirmDelete, confirmAction } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, confirmAction, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, textOf } from '../lib/format';
 
@@ -451,7 +451,7 @@ function PartPaymentForm({ payment, onClose, onDone }) {
       <Text style={styles.hint}>{rupees(left)} outstanding on {payment.projectOrReference || 'this payment'}.</Text>
       <Field label="Amount received" value={amount} onChange={setAmount} placeholder="0" keyboard="numeric" />
       <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
-      <Field label="Received on" value={date} onChange={setDate} placeholder="Leave blank for today (YYYY-MM-DD)" />
+      <DateField label="Received on" value={date} onChange={setDate} placeholder="Today" />
       <Field label="Reference" value={reference} onChange={setReference} placeholder="UTR, cheque number" />
       <Select label="Invoice raised" value={invoiceIssued} onChange={setInvoiced}
         options={[{ key: 'no', label: 'Not yet' }, { key: 'yes', label: 'Yes' }]} />
@@ -486,7 +486,7 @@ function FollowUpForm({ payment, onClose, onDone }) {
   return (
     <FormSheet title="Log a follow-up call" onClose={onClose} height="72%">
       <Field label="What was discussed" value={notes} onChange={setNotes} placeholder="Spoke to accounts, cheque next week" multiline />
-      <Field label="Call again on (optional)" value={nextDate} onChange={setNextDate} placeholder="YYYY-MM-DD" />
+      <DateField label="Call again on (optional)" value={nextDate} onChange={setNextDate} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Save the call'} onPress={save} disabled={busy} />
       <Button label="Cancel" tone="plain" onPress={onClose} disabled={busy} />
@@ -597,8 +597,8 @@ function EditPaymentForm({ payment, onClose, onDone }) {
       <Field label="Amount" value={amount} onChange={setAmount} keyboard="numeric" />
       <Field label="Who to chase" value={personName} onChange={setPerson} />
       <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad" />
-      <Field label="Last call" value={lastCallDate} onChange={setLast} placeholder="YYYY-MM-DD" />
-      <Field label="Next call" value={nextCallDate} onChange={setNext} placeholder="YYYY-MM-DD" />
+      <DateField label="Last call" value={lastCallDate} onChange={setLast} />
+      <DateField label="Next call" value={nextCallDate} onChange={setNext} />
       <Field label="Notes" value={discussionNotes} onChange={setNotes} multiline />
       <Field label="Remark" value={remark} onChange={setRemark} multiline />
 
@@ -661,7 +661,7 @@ function PartsForm({ payment, onClose, onDone }) {
         options={list.map((r, k) => ({ key: String(k), label: `${rupees(r.amount)} — ${when(r.date)}`, note: r.reference }))} />
 
       <Field label="Amount" value={amount} onChange={setAmount} keyboard="numeric" />
-      <Field label="Date" value={date} onChange={setDate} placeholder="YYYY-MM-DD" />
+      <DateField label="Date" value={date} onChange={setDate} />
       <Select label="How it came in" value={mode} onChange={setMode} options={MODES.map((m) => ({ key: m, label: m }))} />
       <Field label="Reference" value={reference} onChange={setReference} />
       <Field label="Remark" value={remark} onChange={setRemark} />

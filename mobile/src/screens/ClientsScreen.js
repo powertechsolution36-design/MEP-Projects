@@ -12,7 +12,7 @@ import { View, Text, Pressable, Modal, ScrollView, Linking, StyleSheet } from 'r
 import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Pill, Chips, Empty, Banner, Button } from '../components/ui';
-import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, useSheetLift } from '../components/forms';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type } from '../theme';
@@ -176,10 +176,13 @@ function ClientSheet({ client, navigation, onClose, onEdit, onDeleted }) {
 
   const c = (records && records.client) || client;
 
+  /* Lifted clear of the soft keyboard -- see useSheetLift. */
+  const lift = useSheetLift('90%');
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, lift]}>
         <View style={styles.grabber} />
         <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
           <Text style={styles.sheetTitle}>{titleOf(c)}</Text>
@@ -443,7 +446,7 @@ const styles = StyleSheet.create({
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '90%',
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },

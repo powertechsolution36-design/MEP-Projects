@@ -9,7 +9,7 @@ import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Banner, Button } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, Rows } from '../components/forms';
+import { FormSheet, Field, Rows, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, textOf, DIVISIONS } from '../lib/format';
 
@@ -220,8 +220,8 @@ function AssignPlanForm({ company, current, plans, onClose, onDone }) {
         options={[{ key: 'Monthly', label: 'Monthly' }, { key: 'Annual', label: 'Annual' }]} />
       <Select label="Auto renew" value={autoRenew} onChange={setAuto}
         options={[{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }]} />
-      <Field label="Starts" value={startDate} onChange={setStart} placeholder="YYYY-MM-DD" />
-      <Field label="Ends" value={endDate} onChange={setEnd} placeholder="YYYY-MM-DD" />
+      <DateField label="Starts" value={startDate} onChange={setStart} />
+      <DateField label="Ends" value={endDate} onChange={setEnd} />
       {err ? <Banner text={err} tone="danger" /> : null}
       <Button label={busy ? 'Saving…' : 'Save the subscription'} disabled={busy}
         onPress={async () => {

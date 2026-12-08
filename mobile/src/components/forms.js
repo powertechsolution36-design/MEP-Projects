@@ -4,20 +4,83 @@
  * lists that live inside a record (a quotation's line items, a
  * client's contacts).
  */
-import { View, Text, TextInput, Pressable, Modal, ScrollView, Alert, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  View, Text, TextInput, Pressable, Modal, ScrollView, Alert, StyleSheet,
+  Keyboard, Platform, useWindowDimensions,
+} from 'react-native';
 import { colour, radius, type } from '../theme';
 
+/* The date and time fields live in their own file because the picker
+   they open is a native dialog, but they belong to the same form kit,
+   so they are handed on from here too. */
+export { DateField, TimeField } from './DateTimeField';
+
+/*
+ * How much of the screen the soft keyboard is covering.
+ *
+ * Owner, 8 Dec 2026: "when I use the keyboard to type the screen hides
+ * behind the keyboard."
+ *
+ * FormSheet is pinned to bottom: 0 inside a Modal, and a Modal on
+ * Android is its own window -- the activity's adjustResize never
+ * reaches it, so the keyboard simply slid up over the sheet and the
+ * field being typed into went under it. Listening for the keyboard
+ * and lifting the sheet by its height is the one way that works in a
+ * Modal on both platforms.
+ */
+function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const up = Keyboard.addListener(showEvent, (e) => setHeight(Math.round((e.endCoordinates || {}).height || 0)));
+    const down = Keyboard.addListener(hideEvent, () => setHeight(0));
+    return () => { up.remove(); down.remove(); };
+  }, []);
+  return height;
+}
+
+/*
+ * What a bottom sheet's outer View needs so the keyboard never covers
+ * it: sit on top of the keyboard, and give back the height borrowed so
+ * the top of the sheet does not run off the screen.
+ *
+ *   size  '92%' of the screen, as the sheets already wrote it
+ *   mode  'max' for maxHeight (the sheet is as tall as its content),
+ *         'fixed' for height (the sheet is always that tall)
+ *
+ * Every sheet in the app uses this, not only FormSheet, because the
+ * stock, issue, return and client sheets are hand-rolled and had the
+ * same bottom: 0 problem.
+ */
+export function useSheetLift(size = '92%', mode = 'max') {
+  const kb = useKeyboardHeight();
+  const { height: screen } = useWindowDimensions();
+  const share = typeof size === 'string' ? parseFloat(size) / 100 : size;
+  const px = Math.max(260, Math.round(screen * share) - kb);
+  return mode === 'fixed' ? { bottom: kb, height: px } : { bottom: kb, maxHeight: px };
+}
+
 export function FormSheet({ title, onClose, children, height = '92%', footer }) {
+  /* The footer button rides up with the sheet, which is the whole
+     point -- Save stays reachable while the keyboard is open. */
+  const lift = useSheetLift(height);
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, { maxHeight: height }]}>
+      <View style={[styles.sheet, lift]}>
         <View style={styles.grabber} />
         <View style={styles.head}>
           <Text style={styles.title}>{title}</Text>
           <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 28, gap: 14 }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           {children}
         </ScrollView>
         {footer}
@@ -115,7 +178,7 @@ export function Rows({ label, rows, onChange, render, blank, addLabel = 'Add ano
 const styles = StyleSheet.create({
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0,
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },

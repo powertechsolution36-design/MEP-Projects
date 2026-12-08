@@ -15,6 +15,7 @@ import Loading from '../components/Loading';
 import { Card, Pill, Banner, Empty, Button, Row, Chips } from '../components/ui';
 import { Field, PickerModal } from '../components/Picker';
 import { colour, radius, type } from '../theme';
+import { DateField, useSheetLift } from '../components/forms';
 import { ITEM_DIVISIONS, ITEM_GROUPS, PM_DIVISION, inDivision, groupOf, totQty } from '../lib/stock';
 
 export default function IssueScreen() {
@@ -212,10 +213,13 @@ function IssueForm({ role, onClose, onDone }) {
     return f ? f[key] || f.label : '';
   };
 
+  /* Lifted clear of the soft keyboard -- see useSheetLift. */
+  const lift = useSheetLift('92%', 'fixed');
+
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.formSheet}>
+      <View style={[styles.formSheet, lift]}>
         <View style={styles.grabber} />
         <View style={styles.formHead}>
           <Text style={styles.formTitle}>Issue material</Text>
@@ -274,16 +278,7 @@ function IssueForm({ role, onClose, onDone }) {
               />
             </View>
 
-            <View style={{ gap: 6 }}>
-              <Text style={styles.label}>Date</Text>
-              <TextInput
-                value={date}
-                onChangeText={setDate}
-                placeholder="Leave blank for today (YYYY-MM-DD)"
-                placeholderTextColor={colour.muted}
-                style={styles.input}
-              />
-            </View>
+            <DateField label="Date" value={date} onChange={setDate} placeholder="Today" />
 
             <View style={{ gap: 6 }}>
               <Text style={styles.label}>Remark (optional)</Text>
@@ -349,7 +344,7 @@ const styles = StyleSheet.create({
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   formSheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, height: '92%',
+    position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 10,
   },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 10 },
