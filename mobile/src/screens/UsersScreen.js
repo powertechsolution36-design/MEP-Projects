@@ -16,6 +16,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const ROLE_LABEL = {
   super: 'Super Admin', admin: 'Admin', sales: 'Sales',
@@ -64,9 +65,16 @@ export default function UsersScreen() {
       String(a.name || '').localeCompare(String(b.name || '')));
   }, [all, role, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('users', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (u) => u.name || u.username }}
         state={state}
         rows={rows}
         noun="user"

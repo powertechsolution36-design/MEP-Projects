@@ -17,6 +17,8 @@ import { Field, PickerModal } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { DateField, useSheetLift } from '../components/forms';
 import { ITEM_DIVISIONS, ITEM_GROUPS, PM_DIVISION, inDivision, groupOf, totQty } from '../lib/stock';
+import { useSort, modesFor, sortRows } from '../components/sort';
+import { SortControl } from '../components/SortControl';
 
 export default function IssueScreen() {
   const { role } = useAuth();
@@ -46,12 +48,25 @@ export default function IssueScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  /* Sorting, the same orders as every other list -- see
+     components/sort.js. This screen draws its own FlatList, so it
+     puts the control on its count line itself. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('issues', sortModes);
+
+  /* The hooks are above this guard on purpose: React counts them
+     every render, and the first render of this screen is the
+     loading one. */
   if (loading) return <Loading label="Loading issued material" />;
+
+
+  /* The list draws the sorted copy. */
+  const ordered = sortRows(issues, sort, { name: (i) => i.itemName, date: (i) => i.date });
 
   return (
     <View style={styles.screen}>
       <FlatList
-        data={issues}
+        data={ordered}
         keyExtractor={(i) => String(i.id)}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }}
@@ -61,7 +76,10 @@ export default function IssueScreen() {
           <View style={styles.header}>
             {stale ? <Banner text={stale} /> : null}
             {error ? <Banner text={error} tone="danger" /> : null}
-            <Text style={styles.count}>{issues.length} {issues.length === 1 ? 'issue' : 'issues'}</Text>
+            <View style={styles.countLine}>
+              <Text style={styles.count}>{issues.length} {issues.length === 1 ? 'issue' : 'issues'}</Text>
+              <SortControl sort={{ value: sort, onChange: setSort, modes: sortModes }} />
+            </View>
           </View>
         }
         renderItem={({ item }) => <IssueRow issue={item} />}
@@ -324,7 +342,11 @@ function IssueForm({ role, onClose, onDone }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colour.bg },
   header: { paddingTop: 12, gap: 10 },
-  count: { ...type.small, color: colour.muted, paddingHorizontal: 16 },
+  countLine: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 16, paddingTop: 2,
+  },
+  count: { ...type.small, color: colour.muted, flexShrink: 1 },
 
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowName: { ...type.body, color: colour.text, fontWeight: '600' },

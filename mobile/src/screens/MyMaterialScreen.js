@@ -10,6 +10,7 @@ import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Pill, Button, Banner, Chips } from '../components/ui';
 import { colour, radius, type } from '../theme';
 import { useSheetLift } from '../components/forms';
+import { useSort, modesFor } from '../components/sort';
 
 function balanceOf(i) {
   return Math.max(0, (Number(i.quantityIssued) || 0) - (Number(i.quantityReturned) || 0) - (Number(i.quantityUsed) || 0));
@@ -35,9 +36,16 @@ export default function MyMaterialScreen() {
     [all, tab]
   );
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('myMaterial', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (i) => i.itemName }}
         state={state}
         rows={rows}
         noun="item"

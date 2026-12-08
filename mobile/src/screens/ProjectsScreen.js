@@ -20,6 +20,7 @@ import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/
 import { PhotoPicker } from '../components/PhotoPicker';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, rupees, divisionTabs, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const STAGES = {
   HVAC: ['Planning', 'Piping', 'Installation', 'Testing', 'Finishing', 'Completed'],
@@ -87,9 +88,16 @@ export default function ProjectsScreen({ route }) {
     return [...list].sort((a, b) => new Date(b.startDate || 0) - new Date(a.startDate || 0));
   }, [all, div, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ due: true });
+  const [sort, setSort] = useSort('projects', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (p) => p.name, due: (p) => p.endDate }}
         state={state}
         rows={rows}
         noun="project"

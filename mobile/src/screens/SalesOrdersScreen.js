@@ -18,6 +18,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 export default function SalesOrdersScreen({ route }) {
   const { role } = useAuth();
@@ -58,9 +59,16 @@ export default function SalesOrdersScreen({ route }) {
     return [...list].sort((a, b) => (Number(b.orderNumber) || 0) - (Number(a.orderNumber) || 0));
   }, [all, div, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ money: true });
+  const [sort, setSort] = useSort(`salesOrders-${closing ? 'closing' : 'all'}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (s) => s.projectName, date: (s) => s.closedAt, money: (s) => s.totalCost }}
         state={state}
         rows={rows}
         noun={closing ? 'order to close' : 'sales order'}

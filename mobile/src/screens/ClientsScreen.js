@@ -17,6 +17,7 @@ import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type } from '../theme';
 import { Select } from '../components/Picker';
+import { useSort, modesFor } from '../components/sort';
 
 const DIVISIONS = ['HVAC', 'Solar', 'MEP'];
 
@@ -71,9 +72,16 @@ export default function ClientsScreen({ navigation }) {
     return [...list].sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
   }, [all, div, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('clients', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (c) => c.companyName || c.clientName }}
         state={state}
         rows={rows}
         noun="client"

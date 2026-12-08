@@ -14,6 +14,8 @@ import { Field, PickerModal } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { ITEM_DIVISIONS, ITEM_GROUPS, PM_DIVISION, inDivision, groupOf, totQty } from '../lib/stock';
 import { useSheetLift } from '../components/forms';
+import { useSort, modesFor, sortRows } from '../components/sort';
+import { SortControl } from '../components/SortControl';
 
 function when(d) {
   if (!d) return '';
@@ -63,12 +65,25 @@ export default function TransferScreen() {
     return m;
   }, [locations]);
 
+  /* Sorting, the same orders as every other list -- see
+     components/sort.js. This screen draws its own FlatList, so it
+     puts the control on its count line itself. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('transfers', sortModes);
+
+  /* The hooks are above this guard on purpose: React counts them
+     every render, and the first render of this screen is the
+     loading one. */
   if (loading) return <Loading label="Loading transfers" />;
+
+
+  /* The list draws the sorted copy. */
+  const ordered = sortRows(moves, sort, { name: (m) => m.itemName || (m.item && m.item.name), date: (m) => m.date });
 
   return (
     <View style={styles.screen}>
       <FlatList
-        data={moves}
+        data={ordered}
         keyExtractor={(m) => String(m.id)}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }}
@@ -78,7 +93,10 @@ export default function TransferScreen() {
           <View style={styles.header}>
             {stale ? <Banner text={stale} /> : null}
             {error ? <Banner text={error} tone="danger" /> : null}
-            <Text style={styles.count}>{moves.length} {moves.length === 1 ? 'transfer' : 'transfers'}</Text>
+            <View style={styles.countLine}>
+              <Text style={styles.count}>{moves.length} {moves.length === 1 ? 'transfer' : 'transfers'}</Text>
+              <SortControl sort={{ value: sort, onChange: setSort, modes: sortModes }} />
+            </View>
           </View>
         }
         renderItem={({ item: m }) => (
@@ -260,7 +278,11 @@ function TransferForm({ role, onClose, onDone }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colour.bg },
   header: { paddingTop: 12, gap: 10 },
-  count: { ...type.small, color: colour.muted, paddingHorizontal: 16 },
+  countLine: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 16, paddingTop: 2,
+  },
+  count: { ...type.small, color: colour.muted, flexShrink: 1 },
 
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowName: { ...type.body, color: colour.text, fontWeight: '600' },

@@ -24,6 +24,7 @@ import { money, rupees, when, toneFor, divisionTabs, textOf, DIVISIONS } from '.
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../lib/can';
 import { whatsappUrl, displayNumber } from '../lib/whatsapp';
+import { useSort, modesFor } from '../components/sort';
 import {
   quotationTotals, quotationProblem, lineTotal, priced,
   GST_RATES, ROW_TYPES, ROW_LABEL, EMPTY_LINE,
@@ -95,9 +96,16 @@ export default function QuotationsScreen({ route, navigation }) {
     ];
   }, [all]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ money: true });
+  const [sort, setSort] = useSort('quotations', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (x) => x.customerName, date: (x) => x.date, money: (x) => x.grandTotal }}
         state={state}
         rows={rows}
         noun="quotation"

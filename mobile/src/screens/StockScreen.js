@@ -20,6 +20,7 @@ import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row, Button } from 
 import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete, useSheetLift } from '../components/forms';
 import { colour, radius, type } from '../theme';
+import { useRememberedSort } from '../components/sort';
 import {
   ITEM_DIVISIONS, ITEM_GROUPS, UNSORTED, UNSHELVED, SUB_TABS_BY_GROUP, PM_DIVISION,
   inDivision, groupOf, subTabOf, totQty, stockState, sortItems, SORTS, LEVELS, matchesSearch,
@@ -43,7 +44,11 @@ export default function StockScreen() {
   const [shelf, setShelf] = useState('');
   const [q, setQ] = useState('');
   const [level, setLevel] = useState('');
-  const [sort, setSort] = useState('name');
+  /* This list had its own five orders long before the app-wide sort
+     arrived (name, code, quantity, size), and they say more about stock
+     than A-Z and Newest would. They stay -- what it gains on 8 Dec 2026
+     is that the choice is now remembered, like every other list. */
+  const [sort, setSort] = useRememberedSort('stock', 'name');
   const [sheet, setSheet] = useState(null);     // the item being looked at
   const [form, setForm] = useState(null);       // { mode, item }
 

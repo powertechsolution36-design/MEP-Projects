@@ -15,6 +15,7 @@ import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { Select } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const MODES = {
   companies: { noun: 'company', title: 'Companies' },
@@ -88,7 +89,13 @@ export default function PlatformScreen({ route }) {
   }, [companies]);
 
   const rows = useMemo(() => {
-    if (which === 'locations') {
+    /* Sorting, the same four orders as the website -- see
+     components/sort.js. Both lists on this screen share it, under
+     their own keys so the choice on one does not move the other. */
+  const sortModes = modesFor({ due: which === 'expiring' });
+  const [sort, setSort] = useSort(`platform-${which}`, sortModes);
+
+  if (which === 'locations') {
       const s = q.trim().toLowerCase();
       return s ? cities.filter((c) => c.city.toLowerCase().includes(s)) : cities;
     }
@@ -124,6 +131,8 @@ export default function PlatformScreen({ route }) {
   if (which === 'locations') {
     return (
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (c) => c.city }}
         state={state}
         rows={rows}
         noun="city"
@@ -147,6 +156,8 @@ export default function PlatformScreen({ route }) {
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (c) => c.name, due: (c) => c.subscriptionEnd }}
         state={state}
         rows={rows}
         noun={mode.noun}

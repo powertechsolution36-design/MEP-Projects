@@ -4,13 +4,15 @@
  * tell you plainly when there is nothing rather than showing a blank
  * screen. That behaviour lives here once.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, FlatList, RefreshControl, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { readCache, writeCache, ago } from '../api/cache';
 import Loading from './Loading';
 import { Banner, Empty, Search, Row, Pill } from './ui';
 import { colour, radius, type } from '../theme';
 import { useSheetLift } from './forms';
+import { SortControl } from './SortControl';
+import { sortRows } from './sort';
 
 /**
  * load() must return the rows. Anything it throws is treated as "no
@@ -75,17 +77,38 @@ export function RecordList({
      The payments list draws a sales order and its stages as separate
      rows, so it says how many records those rows stand for. */
   count,
+  /*
+   * Sorting, added everywhere on 8 Dec 2026.
+   *   sort    { value, onChange, modes } -- what useSort gave the screen
+   *   sortBy  how to read a row: { name, date, money, due }
+   * Omit either and the list has no sort control, which is right for
+   * the few lists that are a fixed sequence (a quotation's own rows).
+   * The list is sorted here so no screen has to repeat it.
+   */
+  sort, sortBy,
 }) {
   const many = pluralProp || pluralise(noun);
+  /* sortBy is a fresh object every render (it is written inline at the
+     call site), so it is deliberately not a dependency -- the rows and
+     the chosen order are what decide the result. */
+  /* sortBy is what says "sort these rows here". The items list leaves
+     it out and sorts its own rows, because its list carries heading
+     rows that must not move. */
+  const order = sortBy && sort && sort.value;
+  const shown = useMemo(
+    () => (order ? sortRows(rows, order, sortBy) : rows),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, order]
+  );
   if (state.loading) return <Loading label={loadingLabel || `Loading ${many}`} />;
 
-  const n = count === undefined ? rows.length : count;
+  const n = count === undefined ? shown.length : count;
   const plural = n === 1 ? noun : many;
 
   return (
     <View style={styles.screen}>
       <FlatList
-        data={rows}
+        data={shown}
         keyExtractor={keyOf}
         refreshControl={
           <RefreshControl
@@ -107,7 +130,12 @@ export function RecordList({
               />
             ) : null}
             {filters}
-            <Text style={styles.count}>{n} {plural}{countSuffix}</Text>
+            {/* The count on the left, the sort on the right -- the same
+                places they sit on the website. */}
+            <View style={styles.countLine}>
+              <Text style={styles.count}>{n} {plural}{countSuffix}</Text>
+              {sort ? <SortControl sort={sort} /> : null}
+            </View>
           </View>
         }
         renderItem={renderItem}
@@ -168,7 +196,11 @@ export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, act
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colour.bg },
   header: { paddingTop: 12, gap: 10 },
-  count: { ...type.small, color: colour.muted, paddingHorizontal: 16, paddingTop: 2 },
+  countLine: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 16, paddingTop: 2,
+  },
+  count: { ...type.small, color: colour.muted, flexShrink: 1 },
 
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(16,24,40,0.45)' },
   sheet: {

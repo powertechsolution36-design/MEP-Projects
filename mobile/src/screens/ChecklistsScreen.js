@@ -12,6 +12,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { when, divisionTabs, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 export default function ChecklistsScreen() {
   const [q, setQ] = useState('');
@@ -36,9 +37,16 @@ export default function ChecklistsScreen() {
       String(a.name || '').localeCompare(String(b.name || '')));
   }, [all, div, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('checklists', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (t) => t.name, date: (t) => t.createdDate }}
         state={state}
         rows={rows}
         noun="template"

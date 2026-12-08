@@ -12,6 +12,7 @@ import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { Select } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { when, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 /* What a portal login can see is two things, and the server keeps them
    separately: the AMC contract it is tied to, and the list of projects
@@ -53,9 +54,16 @@ export default function CustomerLoginsScreen() {
     return list;
   }, [all, tab, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('customerLogins', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (a) => a.name || a.clientName }}
         state={state}
         rows={rows}
         noun="customer login"

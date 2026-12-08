@@ -8,6 +8,7 @@ import { api } from '../api/client';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips } from '../components/ui';
 import { colour, type } from '../theme';
+import { useSort, modesFor } from '../components/sort';
 
 const TYPES = ['Opening Stock', 'Purchase In', 'Issue', 'Return', 'Transfer', 'Damage / Write-off', 'Adjustment'];
 
@@ -60,9 +61,16 @@ export default function HistoryScreen() {
     return list;
   }, [all, kind, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('stockHistory', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (t) => t.itemName, date: (t) => t.date }}
         state={state}
         rows={rows}
         noun="movement"

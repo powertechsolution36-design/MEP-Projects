@@ -12,6 +12,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const TONE = { Active: 'ok', Trial: 'warn', Suspended: 'danger', Expired: 'danger' };
 
@@ -57,9 +58,16 @@ export default function SubscriptionsScreen() {
     return [...list].sort((a, b) => new Date(a.subscriptionEnd || 0) - new Date(b.subscriptionEnd || 0));
   }, [companies, status, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ due: true });
+  const [sort, setSort] = useSort('subscriptions', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (c) => c.name, due: (c) => c.subscriptionEnd }}
         state={state}
         rows={rows}
         noun="subscription"

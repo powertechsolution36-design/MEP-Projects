@@ -19,6 +19,7 @@ import { FormSheet, Field, Rows, confirmDelete, confirmAction, DateField, TimeFi
 import SignaturePad from '../components/SignaturePad';
 import { colour, radius, type } from '../theme';
 import { rupees, when, due, isOverdue, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const STATUSES = ['Registered', 'Assigned', 'Scheduled', 'Completed'];
 /* The server checks the gas against this list. */
@@ -101,9 +102,16 @@ export default function ServiceCallsScreen({ route }) {
 
   const toSend = useReportsToSend(!mine && mayManage);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ due: true });
+  const [sort, setSort] = useSort(`serviceCalls-${mine ? 'mine' : 'all'}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (x) => x.customer, due: (x) => x.appointmentDate }}
         state={state}
         rows={rows}
         noun={mine ? 'task' : 'service call'}

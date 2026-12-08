@@ -17,6 +17,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, divisionTabs, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 /*
  * Two different lists, which is easy to get wrong and I did: the
@@ -83,9 +84,16 @@ export default function EnquiriesScreen({ route, navigation }) {
 
   const refresh = () => state.reload(true);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ money: true, due: true });
+  const [sort, setSort] = useSort(`enquiries-${mode.noun}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (e) => e.name, money: (e) => e.estimatedValue, due: (e) => e.nextActionDate }}
         state={state}
         rows={rows}
         noun={mode.noun}

@@ -16,6 +16,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { when, due, isOverdue, toneFor, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const TONE = { Assigned: 'brand', AwaitingReview: 'warn', Approved: 'ok' };
 const LABEL = { Assigned: 'To do', AwaitingReview: 'Waiting for review', Approved: 'Approved' };
@@ -95,9 +96,16 @@ export default function DailyTasksScreen({ navigation }) {
     });
   };
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ due: true });
+  const [sort, setSort] = useSort('dailyTasks', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (t) => t.title, date: (t) => t.taskDate, due: (t) => t.taskDate }}
         state={state}
         rows={rows}
         noun="task"

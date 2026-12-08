@@ -16,6 +16,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete, confirmAction, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, isOverdue, toneFor, textOf } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
 
@@ -156,9 +157,19 @@ export default function PaymentsScreen() {
     [rows]
   );
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ money: true });
+  const [sort, setSort] = useSort(`payments-${status || 'all'}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{
+          name: (e) => (e.type === 'group' ? e.g.name : e.p.projectOrReference),
+          money: (e) => (e.type === 'group' ? e.g.balance : outstanding(e.p)),
+        }}
         state={state}
         rows={display}
         count={onPending ? orderGroups.length + pendingManual.length : rows.length}

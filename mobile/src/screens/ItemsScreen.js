@@ -23,6 +23,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { rupees, money, when, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor, sortRows } from '../components/sort';
 
 /* The sheets this came from call these the high side and the low side, so
    both names are given -- the documents themselves still say Equipment and
@@ -55,6 +56,16 @@ export default function ItemsScreen() {
 
   /* One flat list with a heading before each group -- a heading is a row
      like any other, so the list stays a list and still scrolls as one. */
+  /*
+   * Sorting, the same orders as the rest of the app -- see
+   * components/sort.js. This list is the one that cannot be sorted by
+   * RecordList, because its rows are not all records: a heading row
+   * stands before each section. So the sort is applied to the items
+   * INSIDE each section and the headings stay where they belong.
+   */
+  const sortModes = modesFor({ money: true });
+  const [sort, setSort] = useSort('items', sortModes);
+
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     const matching = s
@@ -62,19 +73,25 @@ export default function ItemsScreen() {
       : all;
     const out = [];
     for (const g of GROUPS) {
-      const mine = matching.filter((i) => (i.defaultSection || '') === g.key);
+      let mine = matching.filter((i) => (i.defaultSection || '') === g.key);
       if (!mine.length) continue;
+      mine = sortRows(mine, sort, {
+        name: (i) => i.name,
+        date: (i) => i.lastUsedAt,
+        money: (i) => i.highestAmount,
+      });
       out.push({ heading: true, id: `h-${g.key || 'none'}`, title: g.title, count: mine.length, key: g.key });
       for (const i of mine) out.push(i);
     }
     return out;
-  }, [all, q]);
+  }, [all, q, sort]);
 
   const priced = all.filter((i) => (i.rates || []).length > 0).length;
 
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
         state={state}
         rows={rows}
         noun="item"

@@ -16,6 +16,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { when, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const KINDS = [
   { key: 'quotation', label: 'Quotation' },
@@ -50,9 +51,16 @@ export default function TemplatesScreen() {
     return s ? list.filter((t) => String(t.name || t.title || t.type || '').toLowerCase().includes(s)) : list;
   }, [list, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort(`templates-${kind}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (t) => t.name || t.title || t.subject }}
         state={state}
         rows={rows}
         noun="template"

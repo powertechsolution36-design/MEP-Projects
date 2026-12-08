@@ -11,6 +11,7 @@ import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Chips, Button, Banner } from '../components/ui';
 import { colour, radius, type } from '../theme';
 import { useSheetLift } from '../components/forms';
+import { useSort, modesFor } from '../components/sort';
 
 export default function CategoriesScreen() {
   const [tab, setTab] = useState('categories');
@@ -35,9 +36,16 @@ export default function CategoriesScreen() {
     return s ? list.filter((r) => String(r.name || '').toLowerCase().includes(s)) : list;
   }, [list, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort(`categories-${tab}`, sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (r) => r.name }}
         state={state}
         rows={rows}
         noun={noun}

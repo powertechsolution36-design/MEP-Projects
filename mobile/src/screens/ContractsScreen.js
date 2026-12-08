@@ -18,6 +18,7 @@ import { Select } from '../components/Picker';
 import { FormSheet, Field, Rows, confirmDelete, DateField } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { money, rupees, when, due, toneFor, divisionTabs, textOf, DIVISIONS } from '../lib/format';
+import { useSort, modesFor } from '../components/sort';
 
 const MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
 /* The three papers the website can produce for a contract
@@ -69,9 +70,16 @@ export default function ContractsScreen() {
       new Date(a.endDate || 0) - new Date(b.endDate || 0));
   }, [all, status, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({ money: true, due: true });
+  const [sort, setSort] = useSort('contracts', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (x) => x.customer, money: (x) => x.payment, due: (x) => x.endDate }}
         state={state}
         rows={rows}
         noun="contract"

@@ -11,6 +11,8 @@ import { readCache, writeCache, ago } from '../api/cache';
 import Loading from '../components/Loading';
 import { Card, Pill, Banner, Empty, Search } from '../components/ui';
 import { colour, type } from '../theme';
+import { useSort, modesFor, sortRows } from '../components/sort';
+import { SortControl } from '../components/SortControl';
 
 function when(d) {
   if (!d) return '';
@@ -46,6 +48,15 @@ export default function ChallansScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  /* Sorting, the same orders as every other list -- see
+     components/sort.js. This screen draws its own FlatList, so it
+     puts the control on its count line itself. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('challans', sortModes);
+
+  /* The hooks are above this guard on purpose: React counts them
+     every render, and the first render of this screen is the
+     loading one. */
   if (loading) return <Loading label="Loading challans" />;
 
   const s = q.trim().toLowerCase();
@@ -55,10 +66,14 @@ export default function ChallansScreen() {
     String(c.clientName || '').toLowerCase().includes(s)
   );
 
+
+  /* The list draws the sorted copy. */
+  const ordered = sortRows(shown, sort, { name: (c) => c.projectName || c.clientName, date: (c) => c.date });
+
   return (
     <View style={styles.screen}>
       <FlatList
-        data={shown}
+        data={ordered}
         keyExtractor={(c, i) => String(c.challanNumber || i)}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }}
@@ -69,7 +84,10 @@ export default function ChallansScreen() {
             {stale ? <Banner text={stale} /> : null}
             {error ? <Banner text={error} tone="danger" /> : null}
             <Search value={q} onChange={setQ} placeholder="Search challan, project or client" />
-            <Text style={styles.count}>{shown.length} {shown.length === 1 ? 'challan' : 'challans'}</Text>
+            <View style={styles.countLine}>
+              <Text style={styles.count}>{shown.length} {shown.length === 1 ? 'challan' : 'challans'}</Text>
+              <SortControl sort={{ value: sort, onChange: setSort, modes: sortModes }} />
+            </View>
           </View>
         }
         renderItem={({ item: c }) => {
@@ -108,7 +126,11 @@ export default function ChallansScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colour.bg },
   header: { paddingTop: 12, gap: 10 },
-  count: { ...type.small, color: colour.muted, paddingHorizontal: 16 },
+  countLine: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    gap: 10, paddingHorizontal: 16, paddingTop: 2,
+  },
+  count: { ...type.small, color: colour.muted, flexShrink: 1 },
   row: { marginHorizontal: 16, marginTop: 10, flexDirection: 'row', gap: 12 },
   no: { ...type.body, color: colour.brand, fontWeight: '700' },
   project: { ...type.body, color: colour.text, fontWeight: '600' },

@@ -14,6 +14,7 @@ import { Card, Pill, Chips, Button, Banner } from '../components/ui';
 import { Select } from '../components/Picker';
 import { colour, radius, type } from '../theme';
 import { useSheetLift } from '../components/forms';
+import { useSort, modesFor } from '../components/sort';
 
 const TABS = [
   { key: 'requested', label: 'Asked to return' },
@@ -62,9 +63,16 @@ export default function ReturnsScreen() {
     return list;
   }, [issues, tab, q]);
 
+  /* Sorting, the same four orders as the website plus the ones that
+     suit this list -- see components/sort.js. */
+  const sortModes = modesFor({});
+  const [sort, setSort] = useSort('returns', sortModes);
+
   return (
     <>
       <RecordList
+        sort={{ value: sort, onChange: setSort, modes: sortModes }}
+        sortBy={{ name: (i) => i.itemName }}
         state={state}
         rows={rows}
         noun="return"
