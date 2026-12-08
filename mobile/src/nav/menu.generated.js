@@ -77,6 +77,11 @@ export const MENUS = {
       "path": "/enquiries"
     },
     {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
+    },
+    {
       "key": "sos",
       "label": "Sales Orders",
       "path": "/sales-orders"
@@ -189,6 +194,11 @@ export const MENUS = {
       "path": "/enquiries"
     },
     {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
+    },
+    {
       "key": "sos",
       "label": "Sales Orders",
       "path": "/sales-orders"
@@ -286,6 +296,11 @@ export const MENUS = {
       "key": "enquiries",
       "label": "Enquiries",
       "path": "/enquiries"
+    },
+    {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
     },
     {
       "key": "sos",

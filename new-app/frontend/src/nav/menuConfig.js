@@ -47,6 +47,17 @@ export const MENUS = {
     ['dash', '🏠 Dashboard', '/'],
     ['clients', '🏢 Clients', '/clients'],
     ['enquiries', '📋 Enquiries', '/enquiries'],
+    /*
+     * Owner request (8 Dec 2026): "if the admin wants to create quotation
+     * how can he create quotation if i cannot see where all quotations
+     * are." Admin, Sales and the Solar Manager could open a quotation from
+     * the lead it belongs to, but had no register of them all -- while the
+     * HVAC and MEP Managers and Finance did. The register now goes to
+     * everyone who works on quotations; the server's own rules still decide
+     * what each of them may do with one (quotationService: VIEW_ROLES,
+     * EDIT_ROLES, COMMERCIAL_ROLES).
+     */
+    ['quotations', '📄 Quotations', '/quotations'],
     ['sos', '🧾 Sales Orders', '/sales-orders'],
     // Owner request (20 Nov 2026): "Above Lost Enquiries add Won Enquiries."
     ['won', '🏆 Won Enquiries', '/enquiries/won'],
@@ -69,6 +80,8 @@ export const MENUS = {
     ['dash', '🏠 Dashboard', '/'],
     ['clients', '🏢 Clients', '/clients'],
     ['enquiries', '📋 Enquiries', '/enquiries'],
+    /* The same register, for the same reason -- see admin above. */
+    ['quotations', '📄 Quotations', '/quotations'],
     ['sos', '🧾 Sales Orders', '/sales-orders'],
     // Owner request (20 Nov 2026): "Above Lost Enquiries add Won Enquiries."
     ['won', '🏆 Won Enquiries', '/enquiries/won'],
@@ -112,6 +125,8 @@ export const MENUS = {
     ['dash', '🏠 Dashboard', '/'],
     ['clients', '🏢 Clients', '/clients'],
     ['enquiries', '📋 Enquiries', '/enquiries'],
+    /* The same register, for the same reason -- see admin above. */
+    ['quotations', '📄 Quotations', '/quotations'],
     ['sos', '🧾 Sales Orders', '/sales-orders'],
     // Owner request (20 Nov 2026): "Above Lost Enquiries add Won Enquiries."
     ['won', '🏆 Won Enquiries', '/enquiries/won'],
