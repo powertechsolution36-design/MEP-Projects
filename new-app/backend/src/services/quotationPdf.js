@@ -459,7 +459,12 @@ function buildQuotationPdf({ company, quotation }) {
           try { doc.image(sig, L + 8, y, { fit: [110, 38] }); } catch { /* skip unreadable image */ }
         }
         if (stamp) {
-          try { doc.image(stamp, L + 132, y, { fit: [110, 38] }); } catch { /* skip unreadable image */ }
+          /* Owner, 8 Dec 2026: "the stamp size is small make it 3%
+             bigger." 110 x 38 -> 113.3 x 39.14. The block already
+             reserves 42pt of height below this line, so the taller
+             stamp still clears the name underneath it. The signature
+             beside it is unchanged. */
+          try { doc.image(stamp, L + 132, y, { fit: [113.3, 39.14] }); } catch { /* skip unreadable image */ }
         }
         y += 42;
       }
