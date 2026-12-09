@@ -1,6 +1,6 @@
 /* GENERATED FILE -- do not edit.
  * Written by scripts/generate-menu.js from
- * new-app/frontend/src/nav/menuConfig.js on 2026-12-08.
+ * new-app/frontend/src/nav/menuConfig.js on 2026-12-09.
  * Change the web app's menu, then run: npm run menu
  */
 export const ROLE_LABELS = {
@@ -75,11 +75,6 @@ export const MENUS = {
       "key": "enquiries",
       "label": "Enquiries",
       "path": "/enquiries"
-    },
-    {
-      "key": "quotations",
-      "label": "Quotations",
-      "path": "/quotations"
     },
     {
       "key": "sos",
@@ -175,6 +170,11 @@ export const MENUS = {
       "key": "items",
       "label": "Items",
       "path": "/items"
+    },
+    {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
     }
   ],
   "sales": [
@@ -192,11 +192,6 @@ export const MENUS = {
       "key": "enquiries",
       "label": "Enquiries",
       "path": "/enquiries"
-    },
-    {
-      "key": "quotations",
-      "label": "Quotations",
-      "path": "/quotations"
     },
     {
       "key": "sos",
@@ -217,6 +212,11 @@ export const MENUS = {
       "key": "items",
       "label": "Items",
       "path": "/items"
+    },
+    {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
     }
   ],
   "hvac_pm": [
@@ -266,11 +266,6 @@ export const MENUS = {
       "path": "/inventory/stock"
     },
     {
-      "key": "invissue",
-      "label": "Issue Material",
-      "path": "/inventory/issue"
-    },
-    {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
@@ -279,6 +274,11 @@ export const MENUS = {
       "key": "items",
       "label": "Items",
       "path": "/items"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     }
   ],
   "solar_pm": [
@@ -296,11 +296,6 @@ export const MENUS = {
       "key": "enquiries",
       "label": "Enquiries",
       "path": "/enquiries"
-    },
-    {
-      "key": "quotations",
-      "label": "Quotations",
-      "path": "/quotations"
     },
     {
       "key": "sos",
@@ -361,6 +356,11 @@ export const MENUS = {
       "key": "items",
       "label": "Items",
       "path": "/items"
+    },
+    {
+      "key": "quotations",
+      "label": "Quotations",
+      "path": "/quotations"
     }
   ],
   "mep_pm": [
@@ -405,11 +405,6 @@ export const MENUS = {
       "path": "/daily-tasks"
     },
     {
-      "key": "invissue",
-      "label": "Issue Material",
-      "path": "/inventory/issue"
-    },
-    {
       "key": "checklists",
       "label": "Checklist Template",
       "path": "/checklists"
@@ -418,6 +413,11 @@ export const MENUS = {
       "key": "items",
       "label": "Items",
       "path": "/items"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     }
   ],
   "engineer": [
@@ -432,14 +432,14 @@ export const MENUS = {
       "path": "/daily-tasks"
     },
     {
-      "key": "invissue",
-      "label": "Issue Material",
-      "path": "/inventory/issue"
-    },
-    {
       "key": "mymaterial",
       "label": "My Material",
       "path": "/my-material"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     }
   ],
   "inventory": [
@@ -511,11 +511,6 @@ export const MENUS = {
       "path": "/contracts"
     },
     {
-      "key": "invissue",
-      "label": "Issue Material",
-      "path": "/inventory/issue"
-    },
-    {
       "key": "stock",
       "label": "Stock",
       "path": "/inventory/stock"
@@ -529,6 +524,11 @@ export const MENUS = {
       "key": "customerLogins",
       "label": "Customer Logins",
       "path": "/customer-accounts"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     }
   ],
   "service_eng": [
@@ -543,14 +543,14 @@ export const MENUS = {
       "path": "/daily-tasks"
     },
     {
-      "key": "invissue",
-      "label": "Issue Material",
-      "path": "/inventory/issue"
-    },
-    {
       "key": "mymaterial",
       "label": "My Material",
       "path": "/my-material"
+    },
+    {
+      "key": "invissue",
+      "label": "Issue Material",
+      "path": "/inventory/issue"
     }
   ],
   "finance": [

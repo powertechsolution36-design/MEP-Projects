@@ -136,8 +136,15 @@ export function Select({ label, value, options, onChange, placeholder = 'Choose'
 
 /* The menu itself: it drops below the control, or above it when there
    is no room below, so a dropdown near the bottom of the screen does
-   not open off the edge. */
-function DropMenu({ open, at, options, value, onPick, onClose }) {
+   not open off the edge. Tapping anywhere outside it closes it.
+
+   `minWidth` and `align` are for a control too narrow to carry its own
+   menu -- the Sort button on a list says only "Sort", but its options
+   read "Biggest value first". A right-aligned menu keeps its edge under
+   a button that sits at the right of the screen instead of running off
+   it. The default is the old behaviour: exactly the control's width,
+   left-aligned. */
+export function DropMenu({ open, at, options, value, onPick, onClose, minWidth = 0, align = 'left' }) {
   if (!open) return null;
   const screen = Dimensions.get('window');
   const rowH = 44;
@@ -145,10 +152,16 @@ function DropMenu({ open, at, options, value, onPick, onClose }) {
   const below = at ? screen.height - (at.y + at.h) - 12 : 0;
   const dropUp = at ? below < wanted && at.y > below : false;
 
+  /* Never wider than the screen, and never off either edge. */
+  const width = at ? Math.min(Math.max(at.w, minWidth), screen.width - 24) : 0;
+  const left = at
+    ? Math.max(12, Math.min(align === 'right' ? at.x + at.w - width : at.x, screen.width - width - 12))
+    : 0;
+
   const box = at
     ? {
-        left: at.x,
-        width: at.w,
+        left,
+        width,
         maxHeight: Math.max(140, dropUp ? at.y - 12 : below),
         ...(dropUp ? { bottom: screen.height - at.y + 6 } : { top: at.y + at.h + 6 }),
       }

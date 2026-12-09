@@ -8,6 +8,11 @@
  * and writes src/nav/menu.generated.js. Run it before every start and
  * every build (see the prestart script in package.json).
  *
+ * The one exception is src/nav/phoneOnly.js: the handful of items the
+ * owner asked for on the phone and not on the website. Every entry
+ * there says who asked and why, and check-menu-parity.js reads the same
+ * file, so the two menus are still proved to agree everywhere else.
+ *
  * What is NOT generated is the placement: which of a role's items are
  * bottom tabs and which fall into More. That is a design decision and
  * lives in src/nav/placement.js -- but check-menu-parity.js proves the
@@ -19,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 
 const WEB = path.resolve(__dirname, '../../new-app/frontend/src/nav/menuConfig.js');
+const PHONE_ONLY = require('../src/nav/phoneOnly');
 const OUT = path.resolve(__dirname, '../src/nav/menu.generated.js');
 
 function loadWebMenu() {
@@ -40,7 +46,12 @@ function build() {
   const roles = Object.keys(MENUS);
   const menus = {};
   for (const role of roles) {
-    menus[role] = menuForRole(role).map(([key, label, routePath]) => ({
+    const fromWeb = menuForRole(role);
+    /* The phone-only items, appended after the website's own, and never
+       a duplicate of one the website already gives this role. */
+    const have = new Set(fromWeb.map((i) => i[0]));
+    const extra = (PHONE_ONLY[role] || []).filter(([key]) => !have.has(key));
+    menus[role] = [...fromWeb, ...extra].map(([key, label, routePath]) => ({
       key,
       // The web label carries an emoji glyph; the phone draws its own
       // icons, so the text is kept and the glyph dropped.
@@ -64,7 +75,11 @@ export function menuForRole(role) {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, body);
   const total = roles.reduce((n, r) => n + menus[r].length, 0);
-  console.log(`menu.generated.js written — ${roles.length} roles, ${total} items`);
+  const onlyHere = roles.reduce((n, r) => n + (PHONE_ONLY[r] || []).length, 0);
+  console.log(
+    `menu.generated.js written — ${roles.length} roles, ${total} items` +
+    (onlyHere ? ` (${onlyHere} of them phone-only, see src/nav/phoneOnly.js)` : '')
+  );
 }
 
 build();
