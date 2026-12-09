@@ -41,3 +41,15 @@ server/.env
 # generated native folders
 /ios
 /android
+
+# Firebase / Expo push credentials.
+#
+# 9 Dec 2026: the Firebase service-account JSON (the FCM V1 key uploaded
+# with `eas credentials`) is a private key for the whole project. Expo's
+# own instructions say to put it in the project directory so the CLI can
+# find it, which puts it one `git add` away from the repository -- so it
+# is ignored here, wherever it is dropped.
+# google-services.json is NOT listed: it ships inside the APK, it is not
+# a private key, and check-build-files.js requires it to be present.
+*firebase-adminsdk*.json
+*serviceAccount*.json
