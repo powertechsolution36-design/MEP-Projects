@@ -38,6 +38,7 @@ function mapUser(doc) {
     name: doc.name,
     username: doc.username,
     role: doc.role,
+    phone: doc.phone || '',
     companyId: doc.companyId ? String(doc.companyId) : null,
     active: doc.active !== false,
     passwordHash: doc.passwordHash,

@@ -212,6 +212,7 @@ function toSafeUser(user) {
     name: user.name,
     username: user.username,
     role: user.role,
+    phone: user.phone || '',
     companyId: user.companyId || null,
     active: user.active !== false,
   };

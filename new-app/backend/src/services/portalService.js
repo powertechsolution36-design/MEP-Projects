@@ -668,19 +668,31 @@ async function viewInviteByToken(token, deps) {
  */
 async function publicContact(project, companyId, deps) {
   const out = { companyName: '', phone: '', managerName: '' };
+  let office = '';
   try {
     const co = (deps.companyRepo && (await deps.companyRepo.findById(companyId))) || {};
     out.companyName = co.displayName || co.name || '';
     /* The same number the signed-in portal shows, picked the same way. */
-    out.phone = dialableNumber(co.serviceNumber || co.whatsappNumber || co.phone || '');
+    office = dialableNumber(co.serviceNumber || co.whatsappNumber || co.phone || '');
   } catch { /* a page without a phone number is still a useful page */ }
   try {
     const id = project.projectManagerUserId || null;
     if (id && deps.userRepoForEnquiry && deps.userRepoForEnquiry.findById) {
       const u = await deps.userRepoForEnquiry.findById(id);
-      if (u && String(u.companyId) === String(companyId)) out.managerName = u.name || '';
+      if (u && String(u.companyId) === String(companyId)) {
+        out.managerName = u.name || '';
+        /*
+         * OWNER DECISION 10 Dec 2026: the client rings the manager running
+         * their site, not the office line. The number comes from that
+         * person's own login, so changing it there changes it on every
+         * project they run -- there is nothing to keep in step by hand.
+         */
+        out.phone = dialableNumber(u.phone || '');
+      }
     }
   } catch { /* likewise */ }
+  /* No number against the manager's login yet -- the office line still answers. */
+  if (!out.phone) out.phone = office;
   return out;
 }
 

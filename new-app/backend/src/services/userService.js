@@ -196,6 +196,9 @@ async function createUser(input, actorAuth, deps) {
     name: src.name,
     username: src.username,
     role: src.role,
+    // OWNER DECISION 10 Dec 2026 -- optional; the client's progress link
+    // shows this number when the person is the project manager.
+    phone: typeof src.phone === 'string' ? src.phone.trim() : '',
     passwordHash,
     active: true,
   });
@@ -244,6 +247,10 @@ async function updateUser(id, input, actorAuth, deps) {
     const company = await requireCompany(actorAuth, deps);
     assertRoleFitsCompany(src.role, company);
     patch.role = src.role;
+  }
+  if (src.phone !== undefined) {
+    // Blank is a real answer here: it clears the number.
+    patch.phone = typeof src.phone === 'string' ? src.phone.trim() : '';
   }
   if (src.password !== undefined) {
     assertNonBlank(src.password, 'Password');

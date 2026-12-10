@@ -9,6 +9,8 @@ import { downloadCsv, todayKey } from '../../utils/platform';
  *
  * PWA FACT: admin-only. Shows company users table: name, username, role.
  * PWA FACT: `mUser(id)` modal for create/edit with fields: name, role, username, password.
+ * OWNER DECISION 10 Dec 2026: plus a phone number. The client's progress
+ * link shows the project manager's own number, and this is where it lives.
  * PWA FACT: role <select> skips "super" and PM roles whose division the company doesn't subscribe to.
  * PWA FACT: `delUser(id)` — hard delete, no cascade. Can't delete self.
  * PWA FACT: passwords shown in the clear in PWA — NEW APP adaptation: passwords never returned by backend.
@@ -185,7 +187,7 @@ export default function UserManagement() {
 
 /**
  * PWA `mUser(id)` — create or edit user modal.
- * Fields: name, username, role, password.
+ * Fields: name, username, role, phone, password.
  */
 function UserModal({ userId, onClose, onSaved }) {
   // PWA FACT (mUser, index.html:1767-1770): the role list offers a PM role
@@ -198,6 +200,7 @@ function UserModal({ userId, onClose, onSaved }) {
   const isEdit = !!userId;
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState('sales');
   const [password, setPassword] = useState('');
   const [loadingUser, setLoadingUser] = useState(false);
@@ -211,6 +214,7 @@ function UserModal({ userId, onClose, onSaved }) {
         const u = data.user;
         setName(u.name || '');
         setUsername(u.username || '');
+        setPhone(u.phone || '');
         setRole(u.role || 'sales');
       })
       .catch(err => alert(err.message))
@@ -225,13 +229,14 @@ function UserModal({ userId, onClose, onSaved }) {
     setSaving(true);
     try {
       if (isEdit) {
-        const body = { name: name.trim(), username: username.trim(), role };
+        const body = { name: name.trim(), username: username.trim(), phone: phone.trim(), role };
         if (password) body.password = password;
         await api.patch(`/api/users/${userId}`, body);
       } else {
         await api.post('/api/users', {
           name: name.trim(),
           username: username.trim(),
+          phone: phone.trim(),
           role,
           password,
         });
@@ -255,6 +260,9 @@ function UserModal({ userId, onClose, onSaved }) {
               <input value={name} onChange={e => setName(e.target.value)} />
               <label>Username *</label>
               <input value={username} onChange={e => setUsername(e.target.value)} />
+              <label>Phone</label>
+              <input value={phone} onChange={e => setPhone(e.target.value)}
+                placeholder="Shown to the client when they run a site" />
               <label>Role *</label>
               <select value={role} onChange={e => setRole(e.target.value)}>
                 {roleOptions.map(r => (

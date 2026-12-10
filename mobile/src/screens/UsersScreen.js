@@ -122,6 +122,7 @@ function UserSheet({ subject, me, onClose, onChanged }) {
   const [role, setRole] = useState((subject && subject.role) || '');
   const [name, setName] = useState((subject && subject.name) || '');
   const [username, setUsername] = useState((subject && subject.username) || '');
+  const [phone, setPhone] = useState((subject && subject.phone) || '');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -150,6 +151,7 @@ function UserSheet({ subject, me, onClose, onChanged }) {
         rows: [
           { label: 'Name', value: u.name || '—' },
           { label: 'Username', value: u.username || '—' },
+          { label: 'Phone', value: u.phone || '—' },
           { label: 'Role', value: ROLE_LABEL[u.role] || u.role },
           { label: 'Open work', value: textOf(
               u.openProjects !== undefined ? `${u.openProjects} projects` : null,
@@ -163,6 +165,8 @@ function UserSheet({ subject, me, onClose, onChanged }) {
             {err ? <Banner text={err} tone="danger" /> : null}
             <Field label="Name" value={name} onChange={setName} />
             <Field label="Username" value={username} onChange={setUsername} />
+            <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad"
+              placeholder="The client sees this on sites they run" />
             <Field label="New password" value={password} onChange={setPassword}
               placeholder="Leave blank to keep the current one" />
             <Select
@@ -176,6 +180,7 @@ function UserSheet({ subject, me, onClose, onChanged }) {
               onPress={() => patch({
                 name: name.trim(),
                 username: username.trim(),
+                phone: phone.trim(),
                 role,
                 ...(password ? { password } : {}),
               }, 'save')}
@@ -212,6 +217,7 @@ function UserSheet({ subject, me, onClose, onChanged }) {
 function UserForm({ onClose, onDone }) {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('engineer');
   const [busy, setBusy] = useState(false);
@@ -223,7 +229,7 @@ function UserForm({ onClose, onDone }) {
     if (password.length < 6) return setErr('The password needs at least six characters.');
     setErr(''); setBusy(true);
     try {
-      await api.post('/api/users', { name: name.trim(), username: username.trim(), password, role });
+      await api.post('/api/users', { name: name.trim(), username: username.trim(), phone: phone.trim(), password, role });
       onDone();
     } catch (e) { setErr((e && e.message) || 'Could not create the account.'); }
     finally { setBusy(false); }
@@ -233,6 +239,8 @@ function UserForm({ onClose, onDone }) {
     <FormSheet title="Add a user" onClose={onClose} height="84%">
       <Field label="Name" value={name} onChange={setName} placeholder="Their full name" />
       <Field label="Username" value={username} onChange={setUsername} placeholder="What they type to sign in" />
+      <Field label="Phone" value={phone} onChange={setPhone} keyboard="phone-pad"
+        placeholder="The client sees this on sites they run" />
       <Field label="Password" value={password} onChange={setPassword} placeholder="At least six characters" />
       <Select label="Role" value={role} onChange={setRole} options={ROLES.map((r) => ({ key: r, label: ROLE_LABEL[r] }))} />
       {err ? <Banner text={err} tone="danger" /> : null}

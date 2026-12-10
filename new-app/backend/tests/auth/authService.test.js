@@ -155,7 +155,7 @@ test('17. the same username is allowed across two different companies', async ()
 test('20. the safe auth response never includes the password hash', async () => {
   const store = await seedStore();
   const result = await authService.login({ companyId: 'company_a', username: 'alice', password: 'correct-password' }, deps(store));
-  assert.deepEqual(Object.keys(result.user).sort(), ['active', 'companyId', 'id', 'name', 'role', 'username'].sort());
+  assert.deepEqual(Object.keys(result.user).sort(), ['active', 'companyId', 'id', 'name', 'phone', 'role', 'username'].sort());
 });
 
 test('super logs in without a companyId, scoped to role=super accounts only', async () => {

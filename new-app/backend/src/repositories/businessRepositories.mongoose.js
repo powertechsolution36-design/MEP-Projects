@@ -903,14 +903,16 @@ const checklistTemplateRepo = {
 const userRepoForEnquiry = {
   async findById(id) {
     const doc = await User.findById(id).lean();
-    return doc ? { id: String(doc._id), name: doc.name, role: doc.role, companyId: String(doc.companyId) } : null;
+    return doc
+      ? { id: String(doc._id), name: doc.name, role: doc.role, phone: doc.phone || '', companyId: String(doc.companyId) }
+      : null;
   },
   // Added for projectService.js's engineer-name search (listProjects) and
   // CSV export (exportProjectsCsv) -- resolving assignedEngineerIds back to
   // display names for the free-text search / report columns.
   async listByCompany(companyId) {
     const docs = await User.find({ companyId }).lean();
-    return docs.map((d) => ({ id: String(d._id), name: d.name, role: d.role, companyId: String(d.companyId) }));
+    return docs.map((d) => ({ id: String(d._id), name: d.name, role: d.role, phone: d.phone || '', companyId: String(d.companyId) }));
   },
 };
 

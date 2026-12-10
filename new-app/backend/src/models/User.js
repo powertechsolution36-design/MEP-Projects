@@ -25,6 +25,10 @@ const userSchema = new Schema(
     name: { type: String, required: true }, // PWA FACT
     role: { type: String, enum: ROLES, required: true }, // PWA FACT
     username: { type: String, required: true }, // PWA FACT
+    // OWNER DECISION 10 Dec 2026 -- the client's progress link shows the
+    // project manager's own number, not the office line, so a person needs
+    // somewhere to keep one. Optional: a login does not require a phone.
+    phone: { type: String, default: '' },
     // NEW BACKEND DESIGN — replaces the PWA's plaintext `pw`. Plaintext
     // passwords must never be stored, logged, or displayed.
     passwordHash: { type: String, required: true },

@@ -58,7 +58,7 @@ async function harness() {
   const pw = await hashPassword(PW);
   state.users.push(
     { id: 'uMgr', companyId: 'coA', username: 'mgr', name: 'Rahul Manager', role: 'service_mgr', passwordHash: pw, active: true },
-    { id: 'uPm', companyId: 'coA', username: 'pm', name: 'Amol Patil', role: 'hvac_pm', passwordHash: pw, active: true },
+    { id: 'uPm', companyId: 'coA', username: 'pm', name: 'Amol Patil', role: 'hvac_pm', phone: '9822011223', passwordHash: pw, active: true },
     { id: 'uMgrB', companyId: 'coB', username: 'mgrb', name: 'Beta Mgr', role: 'service_mgr', passwordHash: pw, active: true }
   );
 
@@ -159,7 +159,7 @@ test('public link: nothing internal rides along', async () => {
   } finally { h.server.close(); }
 });
 
-test('public link: the progress is the checklist, and the contact is the company', async () => {
+test('public link: the progress is the checklist, and the number is the manager\'s own', async () => {
   const h = await harness();
   try {
     const made = await h.mintLink();
@@ -169,8 +169,25 @@ test('public link: the progress is the checklist, and the contact is the company
     assert.equal(p.stages[0].reached, true);
     assert.equal(p.stages[1].reached, false);
     assert.equal(p.contact.companyName, 'Alpha');
-    assert.equal(p.contact.phone, '7447333377');
     assert.equal(p.contact.managerName, 'Amol Patil');
+    /*
+     * OWNER DECISION 10 Dec 2026: "7447333377 is the office number not
+     * Project manager number". The client rings the person running their
+     * site, and that number lives on the manager's own login.
+     */
+    assert.equal(p.contact.phone, '9822011223');
+  } finally { h.server.close(); }
+});
+
+test('public link: with no number against the manager, the office line still answers', async () => {
+  const h = await harness();
+  try {
+    const pm = h.state.users.find((u) => u.id === 'uPm');
+    pm.phone = '';
+    const made = await h.mintLink();
+    const { json } = await h.call('GET', `/api/public/projects/${tokenOf(made.json.invite)}`);
+    assert.equal(json.project.contact.managerName, 'Amol Patil');
+    assert.equal(json.project.contact.phone, '7447333377');
   } finally { h.server.close(); }
 });
 

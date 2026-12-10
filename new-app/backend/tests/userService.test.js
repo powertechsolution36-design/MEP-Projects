@@ -77,11 +77,38 @@ test('createUser — creates a hashed-password user, never returns the plaintext
   );
   assert.equal(user.role, 'sales');
   assert.equal(user.companyId, 'co1');
-  assert.deepEqual(Object.keys(user).sort(), ['active', 'companyId', 'id', 'name', 'role', 'username'].sort());
+  assert.deepEqual(Object.keys(user).sort(), ['active', 'companyId', 'id', 'name', 'phone', 'role', 'username'].sort());
 
   const persisted = store.users.find((u) => u.id === user.id);
   assert.notEqual(persisted.passwordHash, 'plain-text-pw');
   assert.equal(await verifyPassword('plain-text-pw', persisted.passwordHash), true);
+});
+
+/*
+ * OWNER DECISION 10 Dec 2026 -- "7447333377 is the office number not
+ * Project manager number. Project manager number should added in their
+ * user so it will use that for number." The number lives on the login,
+ * so it has to survive a create, a change, and a clearing.
+ */
+test('a user carries a phone number of their own, which can be set, changed and cleared', async () => {
+  const store = await seedStore();
+  const made = await userService.createUser(
+    { name: 'Deepak Gaikar', username: 'deepak', password: 'plain-text-pw', role: 'hvac_pm', phone: ' 9876501234 ' },
+    auth(),
+    deps(store)
+  );
+  assert.equal(made.phone, '9876501234', 'stored trimmed');
+
+  const changed = await userService.updateUser(made.id, { phone: '9876599999' }, auth(), deps(store));
+  assert.equal(changed.phone, '9876599999');
+
+  const cleared = await userService.updateUser(made.id, { phone: '' }, auth(), deps(store));
+  assert.equal(cleared.phone, '', 'blank is a real answer -- it removes the number');
+
+  /* Leaving it out of a patch must not wipe it. */
+  await userService.updateUser(made.id, { phone: '9876501234' }, auth(), deps(store));
+  const untouched = await userService.updateUser(made.id, { name: 'Deepak G' }, auth(), deps(store));
+  assert.equal(untouched.phone, '9876501234');
 });
 
 test('createUser — name, username, password, role are all required (PWA FACT: saveUser requires name+username; password/role required by this backend\'s hashing/role-model)', async () => {
