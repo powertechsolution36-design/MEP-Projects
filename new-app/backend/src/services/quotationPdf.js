@@ -244,13 +244,29 @@ function buildQuotationPdf({ company, quotation }) {
      *
      * Owner, 8 Dec 2026: "use 165*57 for both stamp and signature." They
      * were 110 x 38. Each image is FITTED into this box, so it keeps its
-     * own shape -- a round stamp fills the 57, a wide signature fills the
-     * 165. The two sit side by side with a 16pt gap, and the row below
-     * them (the name and the mobile number) is pushed down by the new
+     * own shape -- the two sit side by side with a 16pt gap, and the row
+     * below them (the name and the mobile number) is pushed down by the
      * height rather than being overlapped.
+     *
+     * Owner, 10 Dec 2026: "the stamp and sign is still small." 165 x 57
+     * was not small by itself -- the shape of his image was the problem,
+     * and it is worth writing down because the next person to touch this
+     * will measure the wrong thing.
+     *
+     * What is uploaded is ONE scan holding the round stamp and the
+     * signature across it, 1.22 times wider than it is tall. Fitted into
+     * 165 x 57 the HEIGHT binds, so the whole thing drew 20mm wide; and
+     * the circle is only about 60% of that width, the rest being the
+     * signature trailing off to the right. So the stamp printed about
+     * 13mm across, roughly a third of the real rubber stamp.
+     *
+     * 261 x 90 is his choice from the three sizes rendered from his own
+     * image: it prints the stamp at 20mm. The ratio is kept at 2.9 so
+     * the height still binds -- widening alone would do nothing at all
+     * for an image of this shape.
      */
-    const SIG_W = 165;
-    const SIG_H = 57;
+    const SIG_W = 261;
+    const SIG_H = 90;
     const SIG_GAP = 16;
     const SIG_ROW = SIG_H + 4;             // image height plus breathing room
     const SIG_BLOCK = 50 + SIG_ROW + 2;    // the whole block, images included
