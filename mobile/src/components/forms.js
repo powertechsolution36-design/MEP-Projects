@@ -4,10 +4,10 @@
  * lists that live inside a record (a quotation's line items, a
  * client's contacts).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, Pressable, Modal, ScrollView, Alert, StyleSheet,
-  Keyboard, Platform, useWindowDimensions,
+  Keyboard, Platform, useWindowDimensions, Animated, PanResponder,
 } from 'react-native';
 import { colour, radius, type } from '../theme';
 
@@ -62,19 +62,107 @@ export function useSheetLift(size = '92%', mode = 'max') {
   return mode === 'fixed' ? { bottom: kb, height: px } : { bottom: kb, maxHeight: px };
 }
 
+/*
+ * Swipe a sheet down to close it.
+ *
+ * Owner, 10 Dec 2026: "the screen is opening from down to but closing I
+ * have to use back button on my phone, use swipe gesture -- if I swipe
+ * down the screen should close."
+ *
+ * A sheet could be dismissed by the Android back button or by tapping
+ * the backdrop above it, and that was all. The grabber at the top of
+ * every sheet has looked draggable since the day it was drawn and did
+ * nothing, which is the worst kind of control.
+ *
+ * THE DRAG IS ON THE HANDLE -- the grabber and the title row, a strip
+ * across the top of the sheet about a thumb tall. Not on the body, and
+ * that is a decision, not an omission.
+ *
+ * Dragging the body means deciding, mid-swipe, between "this is a
+ * scroll" and "this closes the sheet". Done properly that is nested
+ * scroll negotiation, which is what a gesture library is for. Three
+ * hand-rolled versions of it were each written and each tried against
+ * the web export: keyed on the live scroll position, on
+ * gestureState.stateID, and on the ScrollView's own onTouchStart. Every
+ * one of them still let a downward swipe inside a scrolled form close
+ * the sheet -- the form vanishing under the finger halfway through a
+ * scroll, which is far worse than having to start the swipe at the top.
+ *
+ * Builds of this app are not free and that behaviour cannot be checked
+ * before one is spent, so the body does not drag. The handle always
+ * does, on every sheet, and the backdrop and the back button still work
+ * as they did.
+ *
+ * Returns what a sheet needs:
+ *   style   put on the sheet (an Animated.View now, not a View)
+ *   handle  spread onto the grabber and the title row
+ *
+ * It uses PanResponder and Animated from React Native itself; no
+ * gesture library was added for this.
+ */
+export function useSheetSwipe(onClose) {
+  const { height: screen } = useWindowDimensions();
+  const y = useRef(new Animated.Value(0)).current;
+  const closing = useRef(false);
+
+  /* Far enough, or fast enough. A short flick should close it as
+     surely as a long slow drag. */
+  const CLOSE_AFTER = 110;
+  const CLOSE_SPEED = 0.75;
+
+  const settle = () => {
+    Animated.spring(y, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
+  };
+
+  const pan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => false,   // a tap is never a drag
+    onMoveShouldSetPanResponder: (_e, g) => {
+      if (closing.current) return false;
+      /* Downward, and more down than sideways, or a sideways swipe and
+         a tap-drag on the Cancel button would both start closing it. */
+      return g.dy > 6 && Math.abs(g.dy) >= Math.abs(g.dx);
+    },
+    onPanResponderMove: (_e, g) => {
+      /* Down only: dragging up must not lift the sheet off its place. */
+      y.setValue(Math.max(0, g.dy));
+    },
+    onPanResponderRelease: (_e, g) => {
+      if (g.dy > CLOSE_AFTER || g.vy > CLOSE_SPEED) {
+        closing.current = true;
+        Keyboard.dismiss();
+        Animated.timing(y, { toValue: screen, duration: 180, useNativeDriver: true })
+          .start(() => onClose && onClose());
+        return;
+      }
+      settle();
+    },
+    /* Something else took the gesture mid-drag: put the sheet back. */
+    onPanResponderTerminate: settle,
+  })).current;
+
+  return {
+    style: { transform: [{ translateY: y }] },
+    handle: pan.panHandlers,
+  };
+}
+
 export function FormSheet({ title, onClose, children, height = '92%', footer }) {
   /* The footer button rides up with the sheet, which is the whole
      point -- Save stays reachable while the keyboard is open. */
   const lift = useSheetLift(height);
+  const swipe = useSheetSwipe(onClose);
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, lift]}>
-        <View style={styles.grabber} />
-        <View style={styles.head}>
-          <Text style={styles.title}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
+      <Animated.View style={[styles.sheet, lift, swipe.style]}>
+        {/* The grabber and the title row are always a drag handle. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+          <View style={styles.head}>
+            <Text style={styles.title}>{title}</Text>
+            <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
+          </View>
         </View>
         <ScrollView
           contentContainerStyle={{ paddingBottom: 28, gap: 14 }}
@@ -84,7 +172,7 @@ export function FormSheet({ title, onClose, children, height = '92%', footer }) 
           {children}
         </ScrollView>
         {footer}
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -182,6 +270,8 @@ const styles = StyleSheet.create({
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 10 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 },
   title: { ...type.title, color: colour.text, flexShrink: 1 },

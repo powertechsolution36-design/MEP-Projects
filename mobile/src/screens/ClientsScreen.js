@@ -8,11 +8,11 @@
  * lists overnight) and the phone must not re-introduce the filter.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, Linking, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, ScrollView, Linking, StyleSheet, Animated } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Pill, Chips, Empty, Banner, Button } from '../components/ui';
-import { FormSheet, Field, Rows, confirmDelete, useSheetLift } from '../components/forms';
+import { FormSheet, Field, Rows, confirmDelete, useSheetLift, useSheetSwipe } from '../components/forms';
 import { useAuth } from '../auth/AuthContext';
 import Loading from '../components/Loading';
 import { colour, radius, type } from '../theme';
@@ -186,13 +186,21 @@ function ClientSheet({ client, navigation, onClose, onEdit, onDeleted }) {
 
   /* Lifted clear of the soft keyboard -- see useSheetLift. */
   const lift = useSheetLift('90%');
+  /* Swipe it down to close -- see useSheetSwipe. */
+  const swipe = useSheetSwipe(onClose);
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, lift]}>
-        <View style={styles.grabber} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+      <Animated.View style={[styles.sheet, lift, swipe.style]}>
+        {/* The drag strip: a thumb-tall band across the top of the sheet,
+            not just the 4pt bar, or it would be unmissable to look at and
+            impossible to catch. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}
+        >
           <Text style={styles.sheetTitle}>{titleOf(c)}</Text>
           {c.clientName && c.companyName ? <Text style={styles.sheetNote}>{c.clientName}</Text> : null}
 
@@ -300,7 +308,7 @@ function ClientSheet({ client, navigation, onClose, onEdit, onDeleted }) {
             )}
           </View>
         </ScrollView>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -458,6 +466,8 @@ const styles = StyleSheet.create({
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 12 },
   sheetTitle: { ...type.title, color: colour.text },
   sheetNote: { ...type.small, color: colour.muted, marginTop: 2 },

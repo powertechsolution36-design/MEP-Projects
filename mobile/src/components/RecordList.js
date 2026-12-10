@@ -5,12 +5,12 @@
  * screen. That behaviour lives here once.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, FlatList, RefreshControl, Modal, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, FlatList, RefreshControl, Modal, Pressable, ScrollView, StyleSheet, Animated } from 'react-native';
 import { readCache, writeCache, ago } from '../api/cache';
 import Loading from './Loading';
 import { Banner, Empty, Search, Row, Pill } from './ui';
 import { colour, radius, type } from '../theme';
-import { useSheetLift } from './forms';
+import { useSheetLift, useSheetSwipe } from './forms';
 import { SortControl } from './SortControl';
 import { sortRows } from './sort';
 
@@ -157,14 +157,22 @@ export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, act
   /* Lifted clear of the soft keyboard -- see useSheetLift. A hook
      cannot sit after an early return, so it goes above the guard. */
   const lift = useSheetLift('88%');
+  /* Swipe it down to close -- see useSheetSwipe. */
+  const swipe = useSheetSwipe(onClose);
   if (!open) return null;
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, lift]}>
-        <View style={styles.grabber} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+      <Animated.View style={[styles.sheet, lift, swipe.style]}>
+        {/* The drag strip: a thumb-tall band across the top of the sheet,
+            not just the 4pt bar, or it would be unmissable to look at and
+            impossible to catch. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}
+        >
           <Text style={styles.title}>{title}</Text>
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
           {pills && pills.length ? (
@@ -188,7 +196,7 @@ export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, act
 
           {actions ? <View style={styles.actions}>{actions}</View> : null}
         </ScrollView>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -208,6 +216,8 @@ const styles = StyleSheet.create({
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 12 },
   title: { ...type.title, color: colour.text },
   subtitle: { ...type.small, color: colour.muted, marginTop: 2 },

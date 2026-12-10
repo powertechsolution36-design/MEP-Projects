@@ -10,7 +10,7 @@
  * before you open it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, FlatList, RefreshControl, Pressable, Modal, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, FlatList, RefreshControl, Pressable, Modal, ScrollView, StyleSheet, Animated } from 'react-native';
 import { api } from '../api/client';
 import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
@@ -18,7 +18,7 @@ import { can } from '../lib/can';
 import Loading from '../components/Loading';
 import { Card, Pill, Chips, Segments, Search, Empty, Banner, Row, Button } from '../components/ui';
 import { Select } from '../components/Picker';
-import { FormSheet, Field, confirmDelete, useSheetLift } from '../components/forms';
+import { FormSheet, Field, confirmDelete, useSheetLift, useSheetSwipe } from '../components/forms';
 import { colour, radius, type } from '../theme';
 import { useRememberedSort } from '../components/sort';
 import {
@@ -284,6 +284,8 @@ function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjus
   /* Lifted clear of the soft keyboard -- see useSheetLift. A hook
      cannot sit after an early return, so it goes above the guard. */
   const lift = useSheetLift('86%');
+  /* Swipe it down to close -- see useSheetSwipe. */
+  const swipe = useSheetSwipe(onClose);
   if (!item) return null;
   const state = stockState(item);
   const stock = item.stockByLocation || {};
@@ -292,9 +294,15 @@ function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjus
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, lift]}>
-        <View style={styles.grabber} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}>
+      <Animated.View style={[styles.sheet, lift, swipe.style]}>
+        {/* The drag strip: a thumb-tall band across the top of the sheet,
+            not just the 4pt bar, or it would be unmissable to look at and
+            impossible to catch. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 28 }}
+        >
           <Text style={styles.sheetTitle}>{item.name}</Text>
           {item.code ? <Text style={styles.sheetCode}>{item.code}</Text> : null}
           <View style={{ marginTop: 10, marginBottom: 6 }}>
@@ -342,7 +350,7 @@ function ItemSheet({ item, onClose, catName, locName, mayManage, onEdit, onAdjus
           </View>
           )}
         </ScrollView>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -543,6 +551,8 @@ const styles = StyleSheet.create({
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 12 },
   sheetTitle: { ...type.title, color: colour.text },
   sheetCode: { ...type.small, color: colour.muted, marginTop: 2 },

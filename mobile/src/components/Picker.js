@@ -4,8 +4,9 @@
  * has no room for a <select> of nine hundred items.
  */
 import { useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, Modal, FlatList, ScrollView, Dimensions, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, FlatList, ScrollView, Dimensions, StyleSheet, Animated } from 'react-native';
 import { Search, Empty } from './ui';
+import { useSheetSwipe } from './forms';
 import { colour, radius, type } from '../theme';
 
 /** The closed control: a labelled button showing the current choice. */
@@ -40,15 +41,22 @@ export function PickerModal({ open, title, options, value, onPick, onClose, sear
     );
   }, [options, q]);
 
+  /* Swipe it down to close -- see useSheetSwipe. A FlatList of nine
+     hundred items is the one place a drag must not fight the scroll, so
+     only the grabber and the title row carry the gesture here. */
+  const swipe = useSheetSwipe(onClose);
+
   if (!open) return null;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={styles.sheet}>
-        <View style={styles.grabber} />
-        <View style={styles.head}>
-          <Text style={styles.title}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Close</Text></Pressable>
+      <Animated.View style={[styles.sheet, swipe.style]}>
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+          <View style={styles.head}>
+            <Text style={styles.title}>{title}</Text>
+            <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Close</Text></Pressable>
+          </View>
         </View>
         {searchable ? <Search value={q} onChange={setQ} placeholder="Search" /> : null}
         {header}
@@ -68,7 +76,7 @@ export function PickerModal({ open, title, options, value, onPick, onClose, sear
           ListEmptyComponent={<Empty title="Nothing matches" note="Try a shorter search." />}
           contentContainerStyle={{ paddingBottom: 24 }}
         />
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -213,6 +221,8 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 0, right: 0, bottom: 0, height: '82%',
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 10 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 10 },
   title: { ...type.title, color: colour.text },

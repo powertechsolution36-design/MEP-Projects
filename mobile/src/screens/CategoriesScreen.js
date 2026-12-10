@@ -5,12 +5,12 @@
  * it says rather than guessing the rule.
  */
 import { useMemo, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, TextInput, Alert, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, ScrollView, TextInput, Alert, StyleSheet, Animated } from 'react-native';
 import { api } from '../api/client';
 import { useRecords, RecordList } from '../components/RecordList';
 import { Card, Chips, Button, Banner } from '../components/ui';
 import { colour, radius, type } from '../theme';
-import { useSheetLift } from '../components/forms';
+import { useSheetLift, useSheetSwipe } from '../components/forms';
 import { useSort, modesFor } from '../components/sort';
 
 export default function CategoriesScreen() {
@@ -135,13 +135,21 @@ function EditSheet({ kind, mode, row, onClose, onDone }) {
 
   /* Lifted clear of the soft keyboard -- see useSheetLift. */
   const lift = useSheetLift('70%');
+  /* Swipe it down to close -- see useSheetSwipe. */
+  const swipe = useSheetSwipe(onClose);
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.sheet, lift]}>
-        <View style={styles.grabber} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+      <Animated.View style={[styles.sheet, lift, swipe.style]}>
+        {/* The drag strip: a thumb-tall band across the top of the sheet,
+            not just the 4pt bar, or it would be unmissable to look at and
+            impossible to catch. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+        </View>
+        <ScrollView contentContainerStyle={{ paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled"
+        >
           <Text style={styles.sheetTitle}>
             {mode === 'new' ? `New ${word}` : `Rename ${word}`}
           </Text>
@@ -160,7 +168,7 @@ function EditSheet({ kind, mode, row, onClose, onDone }) {
           ) : null}
           <Button label="Cancel" tone="plain" onPress={onClose} disabled={!!busy} />
         </ScrollView>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -183,6 +191,8 @@ const styles = StyleSheet.create({
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
     paddingHorizontal: 16, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 12 },
   sheetTitle: { ...type.title, color: colour.text },
   label: { ...type.small, color: colour.muted, fontWeight: '600' },

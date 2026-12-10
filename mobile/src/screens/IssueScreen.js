@@ -7,7 +7,7 @@
  * you do not search nine hundred items, you open the drawer.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, FlatList, RefreshControl, Pressable, Modal, ScrollView, TextInput, StyleSheet, Alert } from 'react-native';
+import { View, Text, FlatList, RefreshControl, Pressable, Modal, ScrollView, TextInput, StyleSheet, Alert, Animated } from 'react-native';
 import { api } from '../api/client';
 import { readCache, writeCache, ago } from '../api/cache';
 import { useAuth } from '../auth/AuthContext';
@@ -15,7 +15,7 @@ import Loading from '../components/Loading';
 import { Card, Pill, Banner, Empty, Button, Row, Chips } from '../components/ui';
 import { Field, PickerModal } from '../components/Picker';
 import { colour, radius, type } from '../theme';
-import { DateField, useSheetLift } from '../components/forms';
+import { DateField, useSheetLift, useSheetSwipe } from '../components/forms';
 import { ITEM_DIVISIONS, ITEM_GROUPS, PM_DIVISION, inDivision, groupOf, totQty } from '../lib/stock';
 import { useSort, modesFor, sortRows } from '../components/sort';
 import { SortControl } from '../components/SortControl';
@@ -233,13 +233,21 @@ function IssueForm({ role, onClose, onDone }) {
 
   /* Lifted clear of the soft keyboard -- see useSheetLift. */
   const lift = useSheetLift('92%', 'fixed');
+  /* Swipe it down to close -- see useSheetSwipe. */
+  const swipe = useSheetSwipe(onClose);
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.formSheet, lift]}>
-        <View style={styles.grabber} />
-        <View style={styles.formHead}>
+      <Animated.View style={[styles.formSheet, lift, swipe.style]}>
+        {/* The drag strip: a thumb-tall band across the top of the sheet,
+            not just the 4pt bar, or it would be unmissable to look at and
+            impossible to catch. */}
+        <View {...swipe.handle} style={styles.dragStrip}>
+          <View style={styles.grabber} />
+        </View>
+        {/* The title row drags too, not just the grabber. */}
+        <View style={styles.formHead} {...swipe.handle}>
           <Text style={styles.formTitle}>Issue material</Text>
           <Pressable onPress={onClose} hitSlop={12}><Text style={styles.close}>Cancel</Text></Pressable>
         </View>
@@ -247,7 +255,8 @@ function IssueForm({ role, onClose, onDone }) {
         {!ready ? (
           <Loading label="Loading" />
         ) : (
-          <ScrollView contentContainerStyle={styles.formBody} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={styles.formBody} keyboardShouldPersistTaps="handled"
+        >
             {loadError ? <Banner text={loadError} tone="danger" /> : null}
 
             {!locked ? (
@@ -334,7 +343,7 @@ function IssueForm({ role, onClose, onDone }) {
           options={sites.map((s) => ({ key: s.label || s.name, label: s.label || s.name, note: s.kind || '' }))}
           value={site} onPick={(k) => { setSite(k); setOpen(''); }} onClose={() => setOpen('')}
         />
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -369,6 +378,8 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 0, right: 0,
     backgroundColor: colour.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 10,
   },
+  /* Big enough to catch with a thumb; the bar inside it stays small. */
+  dragStrip: { paddingTop: 2, paddingBottom: 6 },
   grabber: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: colour.line, marginBottom: 10 },
   formHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   formTitle: { ...type.title, color: colour.text },
