@@ -5,7 +5,8 @@ import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../auth/AuthContext';
 import { todayKey } from '../../utils/platform';
 import { EnquiryFilterPanel, EnquiryTable, filterParams } from './EnquiryFilterPanel';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSelect';
+import SegmentSelect from '../../components/SegmentSelect';
 
 /**
  * Enquiry List — PWA `vEnqs()` / `enqTable()` exact reproduction.
@@ -32,7 +33,21 @@ export default function EnquiryList() {
   const [filters, setFilters] = useState(() => (searchParams.get('segment') ? { segment: searchParams.get('segment') } : {}));
   const [showFilters, setShowFilters] = useState(() => Boolean(searchParams.get('segment')));
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  const [sort, setSort] = useSort('enquiries');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('enquiries', sortModes);
+  /*
+   * Owner request (9 Dec 2026): the division beside the sort, so picking
+   * one is not three clicks through the Filters panel. On an enquiry the
+   * division is the `segment` field, which is the register's existing
+   * filter -- the control below reads and writes that same filter, so the
+   * panel and the header always agree and only one request goes out.
+   *
+   * A Project Manager is confined to its own division by the server, so
+   * it is offered no choice it could not act on.
+   */
+  const PM_DIVISION = { hvac_pm: 'HVAC', solar_pm: 'Solar', mep_pm: 'MEP' };
+  const divisionScope = PM_DIVISION[user?.role] || '';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,8 +100,14 @@ export default function EnquiryList() {
       <div className="enq-header">
         <h2>📋 Enquiries</h2>
         <div className="enq-actions">
+          {/* Owner request (9 Dec 2026): the division, beside the sort. */}
+          <SegmentSelect
+            value={filters.segment}
+            onChange={(v) => setFilter('segment', v)}
+            scope={divisionScope}
+          />
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           <button className="btn sec sm" onClick={() => setShowFilters(!showFilters)}>
             🔎 {showFilters ? 'Hide Filters' : 'Filters'}
           </button>
@@ -116,7 +137,13 @@ export default function EnquiryList() {
         <p className="muted">No enquiries found.</p>
       ) : (
         <EnquiryTable
-          rows={sortRows(enquiries, sort, { name: (e) => e.name, date: (e) => e.createdAt })}
+          rows={sortRows(enquiries, sort, {
+            name: (e) => e.name,
+            date: (e) => e.createdAt,
+            /* A lead's division is its segment -- which may also be AMC,
+               and that sorts after the three divisions. */
+            division: (e) => e.segment,
+          })}
           todayKey={todayKey()}
           onOpen={(e) => navigate(`/enquiries/${e.id}`)}
           /* Owner request (20 Nov 2026): "admin can see all Enquiries with

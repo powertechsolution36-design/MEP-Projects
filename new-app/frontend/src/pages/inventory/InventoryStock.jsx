@@ -4,7 +4,7 @@ import { api, apiRequest, getStoredToken, assertDownloadOk } from '../../api/cli
 import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../auth/AuthContext';
 import { money } from '../../utils/format';
-import SortSelect, { useSort, sortRows } from '../../components/SortSelect';
+import SortSelect, { useSort, sortRows, modesFor } from '../../components/SortSelect';
 import PipeSizeTable, { sizeInInches } from './PipeSizeTable';
 
 /**
@@ -123,7 +123,9 @@ export default function InventoryStock() {
      columns off the side of the screen. */
   const [menuFor, setMenuFor] = useState(null);
   // Owner request (26 Nov 2026): the same sort as the other registers.
-  const [sort, setSort] = useSort('stock');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('stock', sortModes);
   /* Owner request (26 Nov 2026): three quick filters beside the search --
      in stock, low, out. Deliberately NOT remembered between visits: a
      sort that sticks is helpful, a filter that sticks has people asking
@@ -294,7 +296,7 @@ export default function InventoryStock() {
   }
   const picked = stockFilter ? shelfItems.filter(i => stateKey(i) === stockFilter) : shelfItems;
   const filtered = sort
-    ? sortRows(picked, sort)
+    ? sortRows(picked, sort, { name: (i) => i.name, division: (i) => i.division })
     : (group === 'Piping & Refnuts' ? [...picked].sort(bySize) : picked);
 
   const divisionsOffered = myDivision ? [myDivision] : ['HVAC', 'Solar', 'MEP'];
@@ -305,11 +307,14 @@ export default function InventoryStock() {
      the set count is the smaller of the two. An unpaired half is shown
      on its own, because that is the number that otherwise stays hidden
      until an engineer is on site holding half a machine. */
+  const byNameAndDivision = { name: (i) => i.name, division: (i) => i.division };
   const splitIndoors = sortRows(
     inMachines ? groupItems.filter(i => i.subGroup === 'Split Indoor') : [], sort,
+    byNameAndDivision,
   );
   const splitOutdoors = sortRows(
     inMachines ? groupItems.filter(i => i.subGroup === 'Split Outdoor') : [], sort,
+    byNameAndDivision,
   );
   const pairedOutdoorIds = new Set();
   const splitPairs = splitIndoors.map(indoor => {
@@ -571,7 +576,7 @@ export default function InventoryStock() {
         <h2>Stock</h2>
         <div className="enq-actions">
           {/* Owner request (26 Nov 2026): sort here too, on the right. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {canManage && (
             <button className="btn pri" onClick={() => setShowCreate(true)}>+ New Item</button>
           )}

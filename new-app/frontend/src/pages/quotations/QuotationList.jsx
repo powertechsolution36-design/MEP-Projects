@@ -4,7 +4,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { api } from '../../api/client';
 import { money, fmtDate } from '../../utils/format';
 import DivisionSelector from '../../components/DivisionSelector';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSelect';
 
 /**
  * Quotation list — admin, sales, finance, and the three division Managers
@@ -27,7 +27,9 @@ export default function QuotationList() {
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  const [sort, setSort] = useSort('quotations');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('quotations', sortModes);
   const [divFilter, setDivFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
@@ -91,7 +93,7 @@ export default function QuotationList() {
         <h2>Quotations</h2>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {/* The export is the whole register, so it stays with the
               commercial roles — a Manager's is one division's. */}
           {canCreate && <button className="btn sec sm" onClick={handleExportCsv}>Export CSV</button>}
@@ -129,7 +131,9 @@ export default function QuotationList() {
           <tbody>
             {filtered.length === 0 ? (
               <tr><td colSpan={7} style={{ textAlign: 'center', color: '#888' }}>No quotations found.</td></tr>
-            ) : sortRows(filtered, sort, { name: (q) => q.customerName, date: (q) => q.date || q.createdAt }).map(q => (
+            ) : sortRows(filtered, sort, {
+              name: (q) => q.customerName, date: (q) => q.date || q.createdAt, division: (q) => q.division,
+            }).map(q => (
               <tr key={q.id} onClick={() => navigate(`/quotations/${q.id}`)} style={{ cursor: 'pointer' }}>
                 <td><strong>{q.quotationNumber}</strong></td>
                 <td>{fmtDate(q.date)}</td>

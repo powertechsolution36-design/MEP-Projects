@@ -4,7 +4,7 @@ import { api, getStoredToken, assertDownloadOk } from '../../api/client';
 import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtDate } from '../../utils/format';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSelect';
 
 /**
  * AMC / Warranty clients.
@@ -115,7 +115,9 @@ export default function ContractList() {
   }), [rows]);
 
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest — on the right.
-  const [sort, setSort] = useSort('amc');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('amc', sortModes);
 
   const shown = useMemo(() => {
     const picked = filter === 'All' ? rows
@@ -128,6 +130,7 @@ export default function ContractList() {
     return sortRows(picked, sort, {
       name: (r) => `${r.c.site || r.c.customer || ''} ${r.c.address || ''} ${r.c.customer || ''}`,
       date: (r) => r.c.createdAt,
+      division: (r) => r.c.division,
     });
   }, [rows, filter, sort]);
 
@@ -217,7 +220,7 @@ export default function ContractList() {
         <div className="enq-actions">
           {/* Owner request (23 Nov 2026): the sort, on the right. A–Z here
               is the firm's name; newest is when the record was made. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {canManage && (
             <button className="btn pri" onClick={() => navigate('/contracts/new')}>+ New AMC</button>
           )}

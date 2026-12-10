@@ -2619,9 +2619,19 @@
 }
 .sort-select-label { color: var(--muted, #5b6b7c); }
 .sort-select select { min-width: 150px; }
+/*
+ * The division picker beside the sort (owner request, 9 Dec 2026). It
+ * borrows .sort-select's shape. Only the FIRST control in the row takes
+ * the auto margin that pushes the group right, or the gap between the
+ * two would be the whole of the leftover space.
+ */
+.seg-select + .sort-select { margin-left: 0; }
+.seg-select select { min-width: 132px; }
+
 @media (max-width: 640px) {
   .sort-select { width: 100%; margin-left: 0; }
   .sort-select select { flex: 1; min-width: 0; }
+  .seg-select select { min-width: 0; }
 }
 
 /* ------------------------------------------------------------------

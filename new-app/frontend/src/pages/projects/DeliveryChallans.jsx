@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtDate } from '../../utils/format';
-import SortSelect, { useSort, sortRows } from '../../components/SortSelect';
+import SortSelect, { useSort, sortRows, modesFor } from '../../components/SortSelect';
 
 /**
  * Delivery Challan register.
@@ -38,7 +38,9 @@ export default function DeliveryChallans() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [onlyOutstanding, setOnlyOutstanding] = useState(false);
-  const [sort, setSort] = useSort('challans');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('challans', sortModes);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,7 +75,7 @@ export default function DeliveryChallans() {
     sort,
     // "Name" on this register is the project it belongs to; "new" is the
     // challan's own date, not when the record happened to be written.
-    { name: (r) => r.projectName, date: (r) => r.date },
+    { name: (r) => r.projectName, date: (r) => r.date, division: (r) => r.division },
   );
 
   const outstanding = rows.reduce((n, r) => n + (r.outstandingReturn || 0), 0);
@@ -83,7 +85,7 @@ export default function DeliveryChallans() {
       <div className="detail-head">
         <h2>Delivery Challan</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {canStart && (
             <button className="btn pri sm" onClick={() => { setPickedProject(''); setPicking(true); }}>
               + New Challan

@@ -21,6 +21,52 @@ export const SORT_MODES = [
   ['old', 'Oldest first'],
 ];
 
+/*
+ * Owner request (9 Dec 2026): "in sort add division also."
+ *
+ * Offered on a register whose rows carry a division, which turns out to
+ * be every register that has this control. It is a fifth order, not a
+ * filter: the rows all stay, they are grouped.
+ */
+export const DIVISION_MODE = ['div', 'Division'];
+
+export function modesFor({ division = false } = {}) {
+  return division ? [...SORT_MODES, DIVISION_MODE] : SORT_MODES;
+}
+
+/*
+ * The company's own order, the one the header chips and the whole app
+ * use -- not alphabetical, which would put MEP second. Anything else a
+ * row carries (an enquiry's "AMC" segment, a stock item's "Common")
+ * follows those three, alphabetically among themselves, and a row with
+ * no division at all sorts last rather than first.
+ */
+const DIVISION_ORDER = ['hvac', 'solar', 'mep'];
+
+/**
+ * A record that carries SEVERAL divisions -- a client works across them
+ * -- is sorted by the first one in the company's order, so a client in
+ * Solar and HVAC files under HVAC rather than under whichever happened
+ * to be ticked first.
+ */
+export function divisionOf(list) {
+  const all = (Array.isArray(list) ? list : [list]).filter(Boolean).map(String);
+  if (!all.length) return '';
+  const ranked = all.slice().sort((a, b) => {
+    const x = DIVISION_ORDER.indexOf(a.trim().toLowerCase());
+    const y = DIVISION_ORDER.indexOf(b.trim().toLowerCase());
+    return (x < 0 ? DIVISION_ORDER.length : x) - (y < 0 ? DIVISION_ORDER.length : y);
+  });
+  return ranked[0];
+}
+
+function divisionRank(raw) {
+  const v = String(raw || '').trim().toLowerCase();
+  if (!v) return null;
+  const i = DIVISION_ORDER.indexOf(v);
+  return i >= 0 ? [i, ''] : [DIVISION_ORDER.length, v];
+}
+
 /**
  * The chosen order, remembered.
  *
@@ -33,12 +79,12 @@ export const SORT_MODES = [
  * private window, simply opens on the default order, which is why every
  * read and write here is wrapped. Nothing else depends on it.
  */
-export function useSort(key) {
+export function useSort(key, modes = SORT_MODES) {
   const storageKey = `mep_sort_${key}`;
   const [value, setValue] = useState(() => {
     try {
       const saved = window.localStorage.getItem(storageKey);
-      return SORT_MODES.some(([mode]) => mode === saved) ? saved : '';
+      return modes.some(([mode]) => mode === saved) ? saved : '';
     } catch {
       return '';
     }
@@ -54,12 +100,12 @@ export function useSort(key) {
   return [value, choose];
 }
 
-export default function SortSelect({ value, onChange, label = 'Sort' }) {
+export default function SortSelect({ value, onChange, label = 'Sort', modes = SORT_MODES }) {
   return (
     <label className="sort-select">
       <span className="sort-select-label">{label}</span>
       <select value={value || ''} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-        {SORT_MODES.map(([mode, text]) => <option key={mode} value={mode}>{text}</option>)}
+        {modes.map(([mode, text]) => <option key={mode} value={mode}>{text}</option>)}
       </select>
     </label>
   );
@@ -74,7 +120,7 @@ export default function SortSelect({ value, onChange, label = 'Sort' }) {
  * sorts to the end rather than to the top, so a blank name never leads the
  * list. The array is copied, never sorted in place.
  */
-export function sortRows(rows, mode, { name, date } = {}) {
+export function sortRows(rows, mode, { name, date, division } = {}) {
   const list = Array.isArray(rows) ? [...rows] : [];
   if (!mode) return list;
 
@@ -94,6 +140,20 @@ export function sortRows(rows, mode, { name, date } = {}) {
       if (!x) return 1;   // nameless rows go last, whichever way round it is
       if (!y) return -1;
       return dir * x.localeCompare(y);
+    });
+  }
+
+  if (mode === 'div') {
+    const rankOf = (r) => divisionRank(division ? division(r) : r && r.division);
+    return list.sort((a, b) => {
+      const x = rankOf(a);
+      const y = rankOf(b);
+      if (x === null && y === null) return nameOf(a).localeCompare(nameOf(b));
+      if (x === null) return 1;   // no division: last, whichever way round
+      if (y === null) return -1;
+      // Inside one division the rows read A – Z, so the grouping is
+      // stable and two runs of the same list come out the same.
+      return (x[0] - y[0]) || x[1].localeCompare(y[1]) || nameOf(a).localeCompare(nameOf(b));
     });
   }
 

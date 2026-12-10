@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import ContactsField from '../../components/ContactsField';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor, divisionOf } from '../../components/SortSelect';
 
 const BLANK = {
   companyName: '', clientName: '', designation: '', phone: '', otherAddresses: [], divisions: [],
@@ -66,12 +66,17 @@ export default function ClientList() {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(null); // null = closed; {} = adding; {id} = editing
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  const [sort, setSort] = useSort('clients');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('clients', sortModes);
 
   const canDelete = user?.role === 'admin';
   /* The rows in the chosen order — the firm's name is what A–Z means here,
      falling back to the person when a client has no firm. */
-  const shown = sortRows(clients, sort, { name: (c) => c.companyName || c.clientName });
+  const shown = sortRows(clients, sort, {
+    name: (c) => c.companyName || c.clientName,
+    division: (c) => divisionOf(c.divisions),
+  });
 
   /* A reload after a save is quiet -- the rows stay on screen rather
      than being replaced by a spinner, which otherwise collapses the page
@@ -147,7 +152,7 @@ export default function ClientList() {
         <h2>Clients</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           <button className="btn pri sm" onClick={() => setForm({ ...BLANK })} disabled={busy}>
             + New Client
           </button>

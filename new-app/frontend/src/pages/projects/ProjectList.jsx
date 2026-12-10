@@ -6,7 +6,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { money, fmtDate } from '../../utils/format';
 import { todayKey } from '../../utils/platform';
 import { divisionClass } from '../../utils/divisions';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSelect';
 
 /**
  * Project List — PWA `vProjects()` (MEP_PROJECTS_PWA/index.html:2089-2109).
@@ -40,7 +40,9 @@ export default function ProjectList() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  const [sort, setSort] = useSort('projects');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('projects', sortModes);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -114,7 +116,7 @@ export default function ProjectList() {
         <h2>🏗️ {divisionLabel ? `${divisionLabel} Projects` : 'Projects'}</h2>
         <div className="proj-actions">
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {canExport && <button className="btn sec sm" onClick={handleExport}>📥 Report</button>}
         </div>
       </div>
@@ -166,7 +168,9 @@ export default function ProjectList() {
               </tr>
             </thead>
             <tbody>
-              {sortRows(projects, sort, { name: (p) => p.name, date: (p) => p.createdAt }).map((p) => {
+              {sortRows(projects, sort, {
+                name: (p) => p.name, date: (p) => p.createdAt, division: (p) => p.division,
+              }).map((p) => {
                 const overdue = p.overduePoints || 0;
                 const pay = p.payment;
                 const pendingReturn = p.materialPendingReturn || 0;

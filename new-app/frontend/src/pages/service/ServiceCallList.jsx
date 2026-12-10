@@ -4,7 +4,7 @@ import { api, getStoredToken, assertDownloadOk } from '../../api/client';
 import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../auth/AuthContext';
 import { money, fmtDate } from '../../utils/format';
-import SortSelect, { sortRows, useSort } from '../../components/SortSelect';
+import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSelect';
 
 /**
  * Service Call List — PWA `viewServiceCalls()` exact reproduction.
@@ -66,7 +66,9 @@ export default function ServiceCallList() {
   // '' is every status, banded. A chip narrows it to one band.
   const [statusFilter, setStatusFilter] = useState('');
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  const [sort, setSort] = useSort('service-calls');
+  /* Owner request (9 Dec 2026): "in sort add division also." */
+  const sortModes = modesFor({ division: true });
+  const [sort, setSort] = useSort('service-calls', sortModes);
   /*
    * Owner request (20 Nov 2026): "add quick time and date filter also for
    * Scheduled Service/PM." One tap for today, tomorrow or the next seven
@@ -205,6 +207,7 @@ export default function ServiceCallList() {
     .map((st) => [st, sortRows(byStatus[st], sort, {
       name: (c) => c.customer || c.site,
       date: (c) => c.registeredDate || c.createdAt,
+      division: (c) => c.division,
     })])
     .filter(([, rows]) => rows.length > 0);
 
@@ -227,7 +230,7 @@ export default function ServiceCallList() {
           {/* Owner request (23 Nov 2026): the sort, on the right. It orders
               the calls INSIDE each status band; the bands themselves keep
               their own order, which is what the screen is built around. */}
-          <SortSelect value={sort} onChange={setSort} />
+          <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           <button className="btn pri" onClick={() => navigate('/service-calls/new')}>
             + Register Complaint
           </button>
