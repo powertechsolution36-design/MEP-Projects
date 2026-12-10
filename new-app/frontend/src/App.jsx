@@ -74,6 +74,7 @@ import CompanyProfile from './pages/company/CompanyProfile';
 // Owner decision (27 Oct 2026): the customer portal and its staff review screen.
 import CustomerAccounts from './pages/company/CustomerAccounts';
 import PortalApp from './portal/PortalApp';
+import PublicProject from './portal/PublicProject';
 import DailyTasks from './pages/DailyTasks';
 import MyServiceTasks from './pages/service/MyServiceTasks';
 
@@ -100,6 +101,11 @@ export default function App() {
             its own header and no staff navigation, and the staff login page
             is untouched. */}
         <Route path="/portal/*" element={<PortalApp />} />
+        {/* The client's own project page, opened from a link with no account
+            (owner request, 10 Dec 2026). Outside every auth wrapper on
+            purpose: the token in the address is the only key, and the server
+            decides what it opens. */}
+        <Route path="/project/:token" element={<PublicProject />} />
         <Route
           path="/"
           element={

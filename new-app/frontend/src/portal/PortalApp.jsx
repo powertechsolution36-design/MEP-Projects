@@ -44,7 +44,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * "2026-11-05". The staff screens keep the ISO form (utils/format.fmtDate);
  * this is deliberately separate so changing one never changes the other.
  */
-function fmtLong(value) {
+export function fmtLong(value) {
   if (!value) return '';
   const d = value instanceof Date ? value : new Date(value);
   if (isNaN(d.getTime())) return String(value);
@@ -120,8 +120,8 @@ const IconCamera = () => icon('M4 8h3l1.5-2h7L17 8h3v11H4z', <circle cx="12" cy=
 const IconShield = () => icon('M12 3l7 3v5.5c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6z');
 const IconCheck = () => icon('M4.5 12.5l5 5 10-11');
 const IconUser = () => icon('M4.5 20a7.5 7.5 0 0 1 15 0', <circle cx="12" cy="7.5" r="3.8" />);
-const IconClock = () => icon('M12 7v5.2l3.2 2', <circle cx="12" cy="12" r="9" />);
-const IconSite = () => icon('M3 20h18M6 20V9l6-4 6 4v11M10 20v-5h4v5');
+export const IconClock = () => icon('M12 7v5.2l3.2 2', <circle cx="12" cy="12" r="9" />);
+export const IconSite = () => icon('M3 20h18M6 20V9l6-4 6 4v11M10 20v-5h4v5');
 const IconPhone = () => icon('M7 2.5h10v19H7z', <path d="M10.5 18.6h3" />);
 const IconBell = () => icon('M18 16V11a6 6 0 1 0-12 0v5l-1.6 2.4h15.2zM10 21h4');
 const IconShare = () => icon('M12 16V4m0 0L8 8m4-4 4 4M5 14v5.5h14V14');
@@ -549,7 +549,7 @@ function sinceText(at) {
   return `Updated ${mins} minutes ago`;
 }
 
-function Meter({ percent, label, finished = false }) {
+export function Meter({ percent, label, finished = false }) {
   return (
     <div className={`portal-meter${finished ? ' is-done' : ''}`} role="img" aria-label={label}>
       <span className="portal-meter-fill" style={{ width: `${Math.max(2, percent)}%` }} />
@@ -585,7 +585,7 @@ function ProjectRow({ p }) {
 }
 
 /** The division's stages, with the dates somebody actually recorded. */
-function StageTrail({ stages, finished = false }) {
+export function StageTrail({ stages, finished = false }) {
   return (
     <ol className="portal-steps">
       {stages.map((st, i) => {

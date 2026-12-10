@@ -4,6 +4,7 @@ const express = require('express');
 const service = require('../services/serviceCallService');
 const quotationService = require('../services/quotationService');
 const amcDocumentService = require('../services/amcDocumentService');
+const portalService = require('../services/portalService');
 const { ServiceError } = require('../errors');
 
 /**
@@ -12,6 +13,13 @@ const { ServiceError } = require('../errors');
  *   GET /api/public/service-reports/:token   the client's Service Report PDF
  *   GET /api/public/quotations/:token        the customer's Quotation PDF
  *   GET /api/public/amc-letters/:token       the client's AMC Letter PDF (paid AMCs only)
+ *   GET /api/public/projects/:token          one project's progress page
+ *   GET /api/public/projects/:token/photos/:photoId   a photograph from it
+ *
+ * Owner request (10 Dec 2026): the project link a client is sent opens the
+ * progress page straight away, with no account and no sign-in. The token is
+ * the authority and it authorises ONE project; what leaves is the same
+ * allowlist the signed-in portal uses. See portalService.publicProjectByToken.
  *
  * Owner decision (21 Oct 2026): the completed service report is sent to the
  * client on WhatsApp as a link. The 48-hex-character token is generated at
@@ -60,6 +68,36 @@ function createPublicRouter(deps) {
       // eslint-disable-next-line no-console
       console.error('[publicRoutes]', err);
       return res.status(500).type('text/plain').send('Could not create the quotation PDF.');
+    }
+  });
+
+  router.get('/projects/:token', async (req, res) => {
+    try {
+      const view = await portalService.publicProjectByToken(req.params.token, deps);
+      /* A shared link is read by many people and the work moves on, so it is
+         never cached: a client refreshing must see today's progress. */
+      res.set('Cache-Control', 'private, no-store');
+      res.json({ project: view });
+    } catch (err) {
+      const status = err instanceof ServiceError ? err.status || 400 : 500;
+      res.status(status).json({ error: status === 500 ? 'Something went wrong.' : err.message });
+    }
+  });
+
+  router.get('/projects/:token/photos/:photoId', async (req, res) => {
+    try {
+      const file = await portalService.publicProjectPhoto(req.params.token, req.params.photoId, deps);
+      /* The same headers the signed-in portal serves a photograph with: it
+         is still someone's site, and it is still never to be run as code. */
+      res.setHeader('Content-Type', file.contentType);
+      res.setHeader('Content-Disposition', `inline; filename="${file.filename}"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.send(Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data));
+    } catch (err) {
+      const status = err instanceof ServiceError ? err.status || 404 : 500;
+      res.status(status).json({ error: status === 500 ? 'Something went wrong.' : err.message });
     }
   });
 

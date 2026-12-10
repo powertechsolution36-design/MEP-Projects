@@ -130,6 +130,12 @@ async function registerCustomer(input, deps, { ip = 'unknown' } = {}) {
   const inviteToken = String((input && input.invite) || '').trim();
   if (inviteToken && deps.portalInviteRepo) {
     invite = await deps.portalInviteRepo.findByToken(inviteToken);
+    /* A VIEW link is not a registration key (owner request, 10 Dec 2026).
+       It opens one project's progress page and grants nothing else, so it
+       must not be able to claim an identity here -- otherwise a link meant
+       to be forwarded freely would also be a way to start an account in
+       the client's name. */
+    if (invite && invite.kind === 'view') invite = null;
     if (invite && !invite.revokedAt && !invite.usedByAccountId) {
       companyId = invite.companyId;
       contractId = invite.contractId || null;
@@ -631,11 +637,16 @@ async function setLinkedProjects(companyId, accountId, projectIds, actorAuth, de
 
 function publicInvite(i, origin = '') {
   if (!i) return null;
-  const path = `/portal/register?invite=${i.token}`;
+  /* A view link opens the project itself; a register link opens the form.
+     Owner request, 10 Dec 2026 -- see PortalInvite.kind. */
+  const path = i.kind === 'view'
+    ? `/project/${i.token}`
+    : `/portal/register?invite=${i.token}`;
   return {
     id: String(i.id || i._id),
     url: origin ? `${String(origin).replace(/\/+$/, '')}${path}` : path,
     path,
+    kind: i.kind || 'register',
     customerName: i.customerName || '',
     site: i.site || '',
     contractId: i.contractId ? String(i.contractId) : null,
@@ -672,9 +683,21 @@ async function createPortalInvite(companyId, input, actorAuth, deps) {
     throw portalError('Choose the AMC client or the project this link is for.', 'VALIDATION_ERROR');
   }
 
+  /*
+   * Owner request (10 Dec 2026): a PROJECT link is now a view link -- the
+   * client opens the progress page with no account at all. An AMC /
+   * Warranty link is still a register link, because a complaint and a
+   * service history need an account to hang on. The caller may say which;
+   * a project with no contract defaults to 'view', which is the whole
+   * point of the change.
+   */
+  const kind = (input && input.kind === 'view') || (!contract && projectIds.length)
+    ? 'view' : 'register';
+
   const created = await deps.portalInviteRepo.create({
     companyId,
     token: crypto.randomBytes(24).toString('hex'),
+    kind,
     contractId: contract ? contract.id : null,
     projectIds,
     customerName: contract ? (contract.customer || '') : (found[0] && found[0].customer) || '',
@@ -713,7 +736,10 @@ async function revokePortalInvite(companyId, inviteId, actorAuth, deps) {
  */
 async function describePortalInvite(token, deps) {
   const found = deps.portalInviteRepo ? await deps.portalInviteRepo.findByToken(token) : null;
-  if (!found || found.revokedAt || found.usedByAccountId) return { usable: false };
+  /* A view link is not usable here either -- the register screen must not
+     greet somebody by name on the strength of a link that only ever meant
+     "read this project". */
+  if (!found || found.kind === 'view' || found.revokedAt || found.usedByAccountId) return { usable: false };
   return { usable: true, customerName: found.customerName || '', site: found.site || '' };
 }
 

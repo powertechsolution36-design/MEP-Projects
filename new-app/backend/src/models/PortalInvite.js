@@ -36,6 +36,24 @@ const portalInviteSchema = new Schema(
     // and AMC-letter public links already use.
     token: { type: String, required: true },
 
+    /*
+     * What the link DOES (owner request, 10 Dec 2026): "the link which we
+     * are creating to send client, remove the register... customer don't
+     * have to login and when we send them the link it will open this page".
+     *
+     *   'register'  the original: it says who is registering, and a member
+     *               of staff still approves the account. AMC / Warranty
+     *               clients keep this, because raising a complaint and
+     *               reading service history need an account to hang on.
+     *   'view'      a project's progress page, opened straight from the
+     *               link with no account at all. It grants READING ONE
+     *               PROJECT and nothing else -- see publicProjectByToken.
+     *
+     * Old rows have no `kind` and are register links, which is what they
+     * were minted as; the default says so rather than relying on falsiness.
+     */
+    kind: { type: String, enum: ['register', 'view'], default: 'register' },
+
     // What the holder is being invited AS. At least one of these is set:
     // the AMC/Warranty record, the projects, or both.
     contractId: { type: Schema.Types.ObjectId, ref: 'Contract', default: null },

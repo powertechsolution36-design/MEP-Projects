@@ -17,6 +17,13 @@ import { appDownloadOptions } from '../utils/appLinks';
  * A link that activated on its own would hand this client's projects and
  * service history to whoever it was forwarded to.
  *
+ * Owner request (10 Dec 2026): a PROJECT link no longer sends anyone to
+ * register. It opens the progress page straight away, with no account and
+ * no sign-in, and shows the site photographs. An AMC / Warranty link is
+ * unchanged -- a complaint and a service history need an account to hang
+ * on. The server decides which kind it mints; this panel reads `kind` back
+ * and says the right thing, so the two can never describe themselves wrong.
+ *
  * API: GET/POST /api/customer-accounts/invites
  *      POST      /api/customer-accounts/invites/:id/revoke
  */
@@ -56,7 +63,7 @@ export default function PortalInvitePanel({ contractId, projectId, customerName 
   }
 
   async function revoke(id) {
-    if (!confirm('Switch this link off? Anyone who still has it will not be able to register with it.')) return;
+    if (!confirm('Switch this link off? Anyone who still has it will no longer be able to open it.')) return;
     setBusy(true); setError('');
     try {
       await api.post(`/api/customer-accounts/invites/${id}/revoke`);
@@ -81,16 +88,26 @@ export default function PortalInvitePanel({ contractId, projectId, customerName 
   const apps = appDownloadOptions({ androidApkUrl: ANDROID_APK_URL, iosAppUrl: IOS_APP_URL });
   const live = (invites || []).filter((i) => !i.revokedAt);
 
-  const whatsappText = (url) =>
-    `Hello${customerName ? ` ${customerName}` : ''}, you can follow your work and raise service requests here: ${url}`;
+  /* A project link is a view link; the panel describes whichever the
+     server actually minted rather than guessing from the screen it is on. */
+  const viewing = live.length ? live.every((i) => i.kind === 'view') : !contractId && !!projectId;
+
+  const whatsappText = (url) => (viewing
+    ? `Hello${customerName ? ` ${customerName}` : ''}, you can follow the progress of your site here: ${url}`
+    : `Hello${customerName ? ` ${customerName}` : ''}, you can follow your work and raise service requests here: ${url}`);
 
   return (
     <div className="panel" style={{ marginTop: 16 }}>
-      <h3>Client portal link</h3>
+      <h3>{viewing ? 'Client progress link' : 'Client portal link'}</h3>
       <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-        Send this to the client so they can register. It works from any mobile number, it does not expire,
-        and it stays here so you can send it again. You still approve them in Customer Logins before they
-        can sign in.
+        {viewing
+          ? <>Send this to the client and it opens this project&rsquo;s progress and site photographs
+              straight away &mdash; nothing to register, nothing to sign in to. It does not expire and it
+              stays here so you can send it again. <strong>Anyone who has the link can open it</strong>, so
+              switch it off if it goes somewhere it should not.</>
+          : <>Send this to the client so they can register. It works from any mobile number, it does not
+              expire, and it stays here so you can send it again. You still approve them in Customer Logins
+              before they can sign in.</>}
       </p>
 
       {error && <p className="error">{error}</p>}
@@ -108,9 +125,11 @@ export default function PortalInvitePanel({ contractId, projectId, customerName 
         <div key={i.id} style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
           <code style={{ fontSize: 12, wordBreak: 'break-all' }}>{i.url}</code>
           <div style={{ fontSize: 12, marginTop: 4 }} className="muted">
-            {i.used
-              ? <>Already used{i.usedAt ? ` on ${String(i.usedAt).slice(0, 10)}` : ''} — make a new one if they need to register again.</>
-              : 'Not used yet.'}
+            {i.kind === 'view'
+              ? 'Opens the progress page. No sign-in.'
+              : i.used
+                ? <>Already used{i.usedAt ? ` on ${String(i.usedAt).slice(0, 10)}` : ''} — make a new one if they need to register again.</>
+                : 'Not used yet.'}
           </div>
           <div className="detail-actions">
             <button className="btn sec sm" onClick={() => copy(i.url)}>
@@ -135,7 +154,7 @@ export default function PortalInvitePanel({ contractId, projectId, customerName 
         </div>
       )}
 
-      {(apps.android.available || apps.ios.available) && (
+      {!viewing && (apps.android.available || apps.ios.available) && (
         <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
           The client can also install the app:{' '}
           {apps.android.available && <a href={apps.android.url}>Android</a>}

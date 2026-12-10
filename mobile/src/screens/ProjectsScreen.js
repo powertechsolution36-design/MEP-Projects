@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Image, Pressable, Linking, StyleSheet } from 'react-native';
 import { api, baseUrl } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
+import { can } from '../lib/can';
 import SignaturePad from '../components/SignaturePad';
 import { useRecords, RecordList, DetailSheet } from '../components/RecordList';
 import { Card, Pill, Chips, Button, Banner, Row } from '../components/ui';
@@ -145,6 +146,11 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
   const [form, setForm] = useState(null);     // { kind, index?, point? }
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  /* Minting a client link is the same permission the website asks for
+     (customerAccountRoutes -> assertCanReview), so the button is not
+     offered to somebody the server would refuse. */
+  const { role } = useAuth();
+  const canLink = can(role, 'customer.review');
 
   const state = useRecords(`project-${id}`, async () => {
     const r = await api.get(`/api/projects/${id}`);
@@ -278,6 +284,42 @@ function ProjectSheet({ id, onClose, onChanged, onGone }) {
                   setErr((e && e.message) || 'Could not open the quotation.');
                 } finally { setBusy(''); }
               }} />
+            {/*
+              * The client's progress link (owner request, 10 Dec 2026):
+              * "the link which we are creating to send client... customer
+              * don't have to login and when we send them the link it will
+              * open this page for client".
+              *
+              * The same link the website's panel makes, sent the same way.
+              * An existing live link is re-sent rather than a fresh one
+              * minted each time -- the owner keeps these and sends them
+              * again months later, and a new link would quietly leave the
+              * old one he already sent working alongside it.
+              *
+              * Switching one off stays on the website, where the list of
+              * links and what each has done is actually visible.
+              */}
+            {canLink ? (
+              <Button label={busy === 'link' ? 'Opening WhatsApp…' : 'Send the progress link'} tone="plain" disabled={!!busy}
+                onPress={async () => {
+                  setErr(''); setBusy('link');
+                  try {
+                    const got = await api.get(`/api/customer-accounts/invites?projectId=${p.id}`);
+                    const live = (got.invites || []).filter((i) => !i.revokedAt && i.kind === 'view');
+                    const invite = live[0] || (await api.post('/api/customer-accounts/invites', {
+                      projectIds: [p.id],
+                    })).invite;
+                    const url = `${baseUrl}${invite.path}`;
+                    const text = `Hello${p.customer ? ` ${p.customer}` : ''}, you can follow the progress of your site here: ${url}`;
+                    /* A project record carries no phone number, so WhatsApp
+                       is opened on its own chooser and he picks the client
+                       -- which is what the website's button does too. */
+                    await openDocument(`https://wa.me/?text=${encodeURIComponent(text)}`);
+                  } catch (e) {
+                    setErr((e && e.message) || 'Could not make the link.');
+                  } finally { setBusy(''); }
+                }} />
+            ) : null}
             <Button label="Add a checklist point" tone="plain" onPress={() => setForm({ kind: 'addPoint' })} />
             <Button label="Apply a checklist template" tone="plain" onPress={() => setForm({ kind: 'applyTemplate' })} />
             <Button label="Set the target dates" tone="plain" onPress={() => setForm({ kind: 'timeline' })} />

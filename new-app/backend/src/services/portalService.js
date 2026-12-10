@@ -612,6 +612,122 @@ async function getMyProjectPhoto(auth, projectId, photoId, deps) {
   return file;
 }
 
+/* ================================================================== *
+ * THE NO-LOGIN PROJECT LINK (owner request, 10 Dec 2026)
+ *
+ * "the link which we are creating to send client, remove the register...
+ * customer don't have to login and when we send them the link it will open
+ * this page for client, they can also see the photo of the site if they are
+ * uploaded by the manager".
+ *
+ * So a project can be shared as a plain link. Whoever holds it reads that
+ * one project and nothing else. The owner chose this knowing a forwarded
+ * link works for whoever receives it, which is the same bargain the
+ * quotation and service-report links already make; the answer to a link
+ * that has travelled too far is to switch it off, which staff can do from
+ * the project at any moment.
+ *
+ * What keeps it honest:
+ *
+ *   1. The token IS the authority, and it authorises ONE project. The
+ *      invite names the project; nothing in the request does. A token for
+ *      another company's project cannot be made to read this one.
+ *   2. The payload is the SAME allowlist the logged-in portal uses --
+ *      customerProjectView -- so no field reaches a link holder that a
+ *      signed-in client could not already see. Totals, margins, the vendor,
+ *      the engineers and the internal next action are not in that list.
+ *   3. A revoked or register-kind token is refused. Only a 'view' link
+ *      opens this.
+ *
+ * ONE DELIBERATE DIFFERENCE from the signed-in portal, which the owner was
+ * asked about and chose on 10 Dec 2026: EVERY photograph on the project is
+ * shown, not only those on updates marked "share with customer". The words
+ * of an update still follow the share flag as they always did; it is the
+ * pictures that are now open. Photographs taken before that decision were
+ * uploaded as internal, so this opens them too -- the owner was told and
+ * asked for it anyway.
+ * ================================================================== */
+
+/** The invite behind a view link, or nothing. */
+async function viewInviteByToken(token, deps) {
+  const t = String(token || '').trim();
+  if (!t || !deps.portalInviteRepo) return null;
+  const invite = await deps.portalInviteRepo.findByToken(t);
+  if (!invite) return null;
+  if (invite.revokedAt) return null;
+  if (invite.kind !== 'view') return null;
+  if (!(invite.projectIds || []).length) return null;
+  return invite;
+}
+
+/**
+ * Who to ring, shown on the client's page so they are not left with a
+ * progress bar and no way to reach anybody. The company's own name and
+ * number, and the project manager's name -- never a manager's personal
+ * number, which is not ours to publish on a link that can be forwarded.
+ */
+async function publicContact(project, companyId, deps) {
+  const out = { companyName: '', phone: '', managerName: '' };
+  try {
+    const co = (deps.companyRepo && (await deps.companyRepo.findById(companyId))) || {};
+    out.companyName = co.displayName || co.name || '';
+    /* The same number the signed-in portal shows, picked the same way. */
+    out.phone = dialableNumber(co.serviceNumber || co.whatsappNumber || co.phone || '');
+  } catch { /* a page without a phone number is still a useful page */ }
+  try {
+    const id = project.projectManagerUserId || null;
+    if (id && deps.userRepoForEnquiry && deps.userRepoForEnquiry.findById) {
+      const u = await deps.userRepoForEnquiry.findById(id);
+      if (u && String(u.companyId) === String(companyId)) out.managerName = u.name || '';
+    }
+  } catch { /* likewise */ }
+  return out;
+}
+
+/** The whole page behind a view link. */
+async function publicProjectByToken(token, deps) {
+  const invite = await viewInviteByToken(token, deps);
+  if (!invite) throw portalError('This link is not valid any more.', 'NOT_FOUND', 404);
+
+  const projectId = String((invite.projectIds || [])[0]);
+  const [project] = await deps.projectRepo.listByIdsForCompany(invite.companyId, [projectId]);
+  if (!project) throw portalError('This link is not valid any more.', 'NOT_FOUND', 404);
+
+  const view = customerProjectView(project, { withUpdates: true });
+
+  /* The words of an update are still the manager's to share or not. */
+  const shared = sharedUpdates(project);
+  view.updates = shared.map((u) => ({ date: u.date, note: u.note }));
+
+  /* The pictures are all of them -- the owner's decision above. */
+  view.photos = [];
+  if (deps.projectPhotoRepo) {
+    const all = await deps.projectPhotoRepo.listForProject(invite.companyId, project.id || project._id);
+    view.photos = all.map(customerPhoto);
+  }
+
+  view.contact = await publicContact(project, invite.companyId, deps);
+  return view;
+}
+
+/**
+ * One photograph behind a view link. The token says which project, the
+ * photograph must belong to THAT project, and nothing else is consulted --
+ * so a photo id borrowed from another site is refused even with a good
+ * token in hand.
+ */
+async function publicProjectPhoto(token, photoId, deps) {
+  const invite = await viewInviteByToken(token, deps);
+  if (!invite) throw portalError('Photograph not found.', 'NOT_FOUND', 404);
+
+  const projectId = String((invite.projectIds || [])[0]);
+  const file = await deps.projectPhotoRepo.findById(invite.companyId, photoId);
+  if (!file || String(file.projectId) !== projectId) {
+    throw portalError('Photograph not found.', 'NOT_FOUND', 404);
+  }
+  return file;
+}
+
 module.exports = {
   dialableNumber,
   projectIsFinished,
@@ -620,6 +736,8 @@ module.exports = {
   listMyProjects,
   getMyProject,
   getMyProjectPhoto,
+  publicProjectByToken,
+  publicProjectPhoto,
   customerPhoto,
   customerProjectView,
   buildStageTimeline,
