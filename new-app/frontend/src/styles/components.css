@@ -199,11 +199,16 @@
 .data-table tr.clickable-row, .data-table tr.click { cursor: pointer; }
 .data-table tr.clickable-row:hover, .data-table tr.click:hover { background: var(--accent-50); }
 
-/* A name in a table that opens its own page (owner request, 17 Nov 2026:
-   "if i click on their name it will open"). It is a real button, so it
-   takes the keyboard and a screen reader announces it, but it reads as the
-   name it is rather than as a control. */
-.data-table .name-link {
+/* A name that opens its own page (owner request, 17 Nov 2026: "if i click
+   on their name it will open"). It is a real button, so it takes the
+   keyboard and a screen reader announces it, but it reads as the name it
+   is rather than as a control.
+
+   It was scoped to .data-table until 12 Dec 2026, when the same class used
+   inside a dialog came out as a grey OS button -- the one thing it is
+   meant not to look like. The rules say nothing about tables, so the
+   scope is gone and the class works wherever a name is a link. */
+.name-link {
   background: none;
   border: 0;
   padding: 0;
@@ -213,8 +218,8 @@
   text-align: left;
   cursor: pointer;
 }
-.data-table .name-link:hover { text-decoration: underline; }
-.data-table .name-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.name-link:hover { text-decoration: underline; }
+.name-link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* Numeric / money columns. */
 .data-table td.num, .data-table th.num { text-align: right; }
@@ -2813,12 +2818,39 @@
    ---------------------------------------------------------------- */
 /* A figure that needs somebody's attention, against ones that do not. */
 .tw-late { color: var(--warn-700); }
+
+/* Who the person is, under their name in the dialog. */
+.tw-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  align-items: center;
+  margin: calc(var(--s-5) * -1) 0 var(--s-6);
+  font-size: var(--fs-sm);
+}
+/* The figures, in the app's own KPI cards but smaller: a dialog is not a
+   dashboard, and seven full-size cards would push the lists off-screen. */
+.tw-kpis { gap: var(--s-4); margin-bottom: var(--s-6); }
+.tw-kpis .kpi-card { padding: var(--s-4) var(--s-5); }
+.tw-kpis .kpi-value { font-size: var(--fs-xl); }
+
 .tw-list { list-style: none; margin: 0 0 var(--s-5); padding: 0; }
 .tw-list > li {
-  padding: var(--s-3) 0;
+  padding: var(--s-4) 0;
   border-bottom: 1px solid var(--border-subtle);
 }
 .tw-list > li:last-child { border-bottom: 0; }
+/* A line that is text, not a link -- a daily task has no page to open. */
+.tw-plain { font-weight: var(--fw-semi); color: var(--text); }
+/* What the row is: division, what they are on it as, how it stands. */
+.tw-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  align-items: center;
+  margin-top: var(--s-2);
+  font-size: var(--fs-xs);
+}
 /* The count columns carry a second line in the heading, so they are not
    the one-line headings .data-table th assumes. */
 .data-table th .cell-sub { white-space: nowrap; text-transform: none; letter-spacing: 0; }

@@ -34,6 +34,18 @@ function Count({ n, tone }) {
   return <strong className={tone ? `tw-${tone}` : undefined}>{n}</strong>;
 }
 
+/** One figure, in the app's own KPI card. */
+function Kpi({ label, value, tone, note }) {
+  const quiet = !value || value === '—';
+  return (
+    <div className={`kpi-card${!quiet && tone ? ` kpi-${tone}` : ''}`}>
+      <div className="kpi-value">{value}</div>
+      <div className="kpi-label">{label}</div>
+      {note && <div className="kpi-note">{note}</div>}
+    </div>
+  );
+}
+
 export default function TeamWorkload() {
   const navigate = useNavigate();
   const [people, setPeople] = useState([]);
@@ -156,16 +168,32 @@ export default function TeamWorkload() {
 
       {openId && (
         <div className="modal-overlay" onClick={() => setOpenId(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 760 }}>
+          <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
             {personErr && <div className="panel err">{personErr}</div>}
-            {!person && !personErr ? <p>Loading…</p> : person && (
+            {!person && !personErr ? <p className="muted">Loading…</p> : person && (
               <>
-                <h3 style={{ marginBottom: 2 }}>{person.name}</h3>
-                <p className="muted" style={{ marginTop: 0 }}>
-                  {ROLE_LABEL[person.role] || person.role}
-                  {person.division ? ` · ${person.division}` : ''}
-                  {person.phone ? ` · ${person.phone}` : ''}
-                </p>
+                <h3>{person.name}</h3>
+                <div className="tw-who">
+                  <span className="status-badge">{ROLE_LABEL[person.role] || person.role}</span>
+                  {person.division && <span className={divisionClass(person.division)}>{person.division}</span>}
+                  {person.phone && <span className="muted">{person.phone}</span>}
+                </div>
+
+                {/* The figures in the app's own KPI cards, so this dialog
+                    reads like the dashboard rather than like a form. */}
+                <div className="kpi-bar tw-kpis">
+                  <Kpi label="Projects running" value={person.projects.running} />
+                  <Kpi label="Projects done" value={person.projects.finished} tone="ok" />
+                  <Kpi label="Projects late" value={person.projects.overdue} tone="bad" />
+                  <Kpi label="Calls open" value={person.calls.open} tone="warn" />
+                  <Kpi label="AMC calls open" value={person.calls.amcOpen} tone="warn" />
+                  <Kpi label="Tasks to review" value={person.tasks.awaitingReview} tone="warn" />
+                  <Kpi
+                    label={person.amcScope === 'all' ? 'AMC visits due (all divisions)' : 'AMC visits due (their division)'}
+                    value={person.amcScope ? person.amcVisitsDue : '—'}
+                    note={person.amcScope ? undefined : 'nobody is named on a visit'}
+                  />
+                </div>
 
                 <h4>Projects</h4>
                 {person.projectList.length === 0 ? <p className="muted">Nothing on them.</p> : (
@@ -173,10 +201,16 @@ export default function TeamWorkload() {
                     {person.projectList.map((p) => (
                       <li key={p.id}>
                         <button type="button" className="name-link" onClick={() => navigate(`/projects/${p.id}`)}>{p.name}</button>
-                        <span className="cell-sub">
-                          {p.asManager ? 'as Manager' : 'on site'} · {p.stage} · {p.status}
-                          {p.overdue > 0 ? ` · ${p.overdue} point${p.overdue === 1 ? '' : 's'} late` : ''}
-                        </span>
+                        <div className="tw-meta">
+                          <span className={divisionClass(p.division)}>{p.division}</span>
+                          <span className="status-badge">{p.asManager ? 'as Manager' : 'on site'}</span>
+                          <span className="muted">{p.stage} · {p.status}</span>
+                          {p.overdue > 0 && (
+                            <span className="status-badge status-lost">
+                              {p.overdue} point{p.overdue === 1 ? '' : 's'} late
+                            </span>
+                          )}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -190,10 +224,11 @@ export default function TeamWorkload() {
                         <button type="button" className="name-link" onClick={() => navigate(`/service-calls/${c.id}`)}>
                           {c.customer || c.site || 'Service call'}
                         </button>
-                        <span className="cell-sub">
-                          {c.type === 'PM' ? 'AMC / PM visit' : 'Complaint'} · {c.status}
-                          {c.date ? ` · ${fmtDate(c.date)}` : ''}
-                        </span>
+                        <div className="tw-meta">
+                          <span className="status-badge">{c.type === 'PM' ? 'AMC / PM visit' : 'Complaint'}</span>
+                          <span className={`status-badge ${c.status === 'Completed' ? 'status-won' : 'status-pending'}`}>{c.status}</span>
+                          {c.date && <span className="muted">{fmtDate(c.date)}</span>}
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -204,8 +239,13 @@ export default function TeamWorkload() {
                   <ul className="tw-list">
                     {person.taskList.slice(0, 25).map((t) => (
                       <li key={t.id}>
-                        {t.title}
-                        <span className="cell-sub">{t.status} · {fmtDate(t.taskDate)}</span>
+                        <span className="tw-plain">{t.title}</span>
+                        <div className="tw-meta">
+                          <span className={`status-badge ${t.status === 'Approved' ? 'status-won' : 'status-pending'}`}>
+                            {t.status === 'AwaitingReview' ? 'Waiting for review' : t.status}
+                          </span>
+                          <span className="muted">{fmtDate(t.taskDate)}</span>
+                        </div>
                       </li>
                     ))}
                   </ul>
