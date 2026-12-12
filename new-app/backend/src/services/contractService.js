@@ -5,6 +5,24 @@ const { buildContacts, primaryPhone } = require('./shared/contacts');
 const { DIVISIONS } = require('../models/shared/enums');
 const { ROLE_DIVISION_MAP } = require('../auth/roleDivision');
 const projectService = require('./projectService');
+/* The warranty a finished project becomes. Shared with projectService,
+   which now raises it by itself when a project is completed (owner,
+   12 Dec 2026), so both build the same record. */
+const {
+  monthKeyUTC,
+  generateScheduledVisits,
+  computeOneYearWarrantyEndDate,
+  warrantyFromProject,
+} = require('./shared/warranty');
+
+/* Stayed here when the warranty maths moved out: nothing else uses it. */
+function dayKeyUTC(d) {
+  const date = d instanceof Date ? d : new Date(d);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 /**
  * Contract (AMC / Warranty) business/application layer.
@@ -162,59 +180,6 @@ function todayDate() {
 function dateOnlyUTC(d) {
   const date = d instanceof Date ? d : new Date(d);
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-function monthKeyUTC(d) {
-  const date = d instanceof Date ? d : new Date(d);
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
-}
-
-function dayKeyUTC(d) {
-  const date = d instanceof Date ? d : new Date(d);
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/**
- * PWA FACT (§5, both generators, re-verified against the literal PWA
- * source — `saveContract`/`convertToService`): visit count/interval by
- * `amcType`, always anchored to the contract's own effective start month
- * (the conversion path's base happens to equal "today" since its `start`
- * is also "today", but the formula itself is start-anchored, not a
- * separate "today" special case).
- *
- * CONTRACT_DECISION_LOCK.md §11 — Monthly=12/1mo, Half-Yearly=2/6mo
- * (NOT 6 visits — a corrected assumption), Quarterly=4/3mo (also the
- * fallback for any unrecognized amcType, matching the PWA's own
- * ternary-chain fallback behavior).
- */
-function generateScheduledVisits(startDate, amcType) {
-  const n = amcType === 'Monthly' ? 12 : amcType === 'Half-Yearly' ? 2 : 4;
-  const step = amcType === 'Monthly' ? 1 : amcType === 'Half-Yearly' ? 6 : 3;
-  const base = startDate instanceof Date ? startDate : new Date(startDate);
-  const visits = [];
-  for (let i = 0; i < n; i += 1) {
-    const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + i * step, base.getUTCDate()));
-    visits.push({ month: monthKeyUTC(d), completedDate: null });
-  }
-  return visits;
-}
-
-/**
- * PWA FACT (`convertToService`, §4/§18 #5): `end = start + 1 calendar
- * year - 1 day`, computed via `setFullYear(+1)` then `setDate(getDate()-1)`
- * — which correctly rolls to the LAST day of the previous month when the
- * start date's day-of-month is 1 (e.g. 2026-01-01 -> 2026-12-31, not
- * 2027-01-01). Reproduced here with UTC accessors (see dateOnlyUTC note).
- */
-function computeOneYearWarrantyEndDate(startDate) {
-  const start = startDate instanceof Date ? startDate : new Date(startDate);
-  const plusYear = new Date(Date.UTC(start.getUTCFullYear() + 1, start.getUTCMonth(), start.getUTCDate()));
-  return new Date(Date.UTC(plusYear.getUTCFullYear(), plusYear.getUTCMonth(), plusYear.getUTCDate() - 1));
 }
 
 /**
@@ -462,29 +427,15 @@ async function convertProjectToContract(projectId, actorAuth, deps) {
   }
 
   const startDate = todayDate();
-  const endDate = computeOneYearWarrantyEndDate(startDate);
-  const amcType = 'Quarterly'; // PWA FACT: hardcoded, regardless of division/capacity/value.
 
   return deps.withTransaction(deps, async (txnDeps) => {
     const { session } = txnDeps;
     const contract = await txnDeps.contractRepo.create(
       {
         companyId: actorAuth.companyId,
-        customer: project.customer || project.name,
-        // Owner request (14 Nov 2026): the warranty inherits the division of
-        // the project it came out of — nobody re-chooses what is known.
-        ...(project.division ? { division: project.division } : {}),
-        phone: '', // PWA QUIRK (Decision 6 of PROJECT_DECISION_LOCK.md / audit §4/§18 #7): hardcoded blank, never copied.
-        email: '', // ditto.
-        site: project.name,
-        capacity: project.capacity,
-        startDate,
-        endDate,
-        amcType,
-        category: 'Warranty', // PWA FACT: hardcoded.
-        amount: 0, // PWA FACT: hardcoded -- a warranty contract is never billed.
-        scheduledVisits: generateScheduledVisits(startDate, amcType), // always exactly 4 quarterly visits (§5 Path A).
-        originatingProjectId: project.id,
+        /* The same record projectService raises by itself when a project is
+           completed -- see services/shared/warranty.js. */
+        ...warrantyFromProject(project, startDate),
       },
       session
     );
@@ -558,8 +509,43 @@ async function listContracts(actorAuth, { filters = {} } = {}, deps) {
   const all = await deps.contractRepo.listByCompany(actorAuth.companyId);
   const rows = applyDivision(all, actorAuth, filters);
   const q = filters.q ? String(filters.q).toLowerCase() : '';
-  if (!q) return rows;
-  return rows.filter((c) => contractMatchesQuery(c, q));
+  const found = q ? rows.filter((c) => contractMatchesQuery(c, q)) : rows;
+  return withSource(found, actorAuth, deps);
+}
+
+/**
+ * Where each record came from (owner request, 12 Dec 2026: "I should know
+ * from where this AMC record came").
+ *
+ * A warranty raised by a finished project says which project, by name. A
+ * record somebody typed in says so. Nothing is guessed: a record whose
+ * project has since been deleted reads "From a project" without a name
+ * rather than quietly becoming "added by hand", which would be a lie.
+ */
+async function withSource(rows, actorAuth, deps) {
+  const needed = rows.some((c) => c.originatingProjectId);
+  let names = new Map();
+  if (needed && deps.projectRepo && deps.projectRepo.listByCompany) {
+    try {
+      const projects = await deps.projectRepo.listByCompany(actorAuth.companyId);
+      names = new Map(projects.map((p) => [String(p.id || p._id), p.name || '']));
+    } catch {
+      /* A list that cannot name the projects is still a usable list. */
+    }
+  }
+  return rows.map((c) => {
+    if (!c.originatingProjectId) {
+      return { ...c, source: 'manual', sourceLabel: 'Added by hand', sourceProjectId: null };
+    }
+    const id = String(c.originatingProjectId);
+    const name = names.get(id);
+    return {
+      ...c,
+      source: 'project',
+      sourceLabel: name ? `From project: ${name}` : 'From a project',
+      sourceProjectId: id,
+    };
+  });
 }
 
 /**
@@ -1246,6 +1232,7 @@ module.exports = {
   getPmDuePanel,
   getRenewalOpportunities,
   exportContractsCsv,
+  withSource,
   completePmVisitForContract,
   // exported for tests / reuse
   generateScheduledVisits,

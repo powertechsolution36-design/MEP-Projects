@@ -142,6 +142,9 @@ export default function App() {
           <Route path="checklists" element={<ChecklistTemplateList />} />
           <Route path="checklists/:id" element={<ChecklistTemplateDetail />} />
           <Route path="projects" element={<ProjectList />} />
+          {/* Finished work, at its own address (owner, 12 Dec 2026). Above
+              ':id' so "completed" is not read as a project id. */}
+          <Route path="projects/completed" element={<ProjectList finished />} />
           <Route path="projects/:id" element={<ProjectDetail />} />
           <Route path="contracts" element={<ContractList />} />
           <Route path="contracts/new" element={<ContractCreate />} />

@@ -26,6 +26,10 @@ const { computeReconciledPaySummary } = require('./salesOrderService');
 // makes one payments query instead of one per milestone.
 const { paySum } = require('./dashboardService');
 const { reportHeaderRows } = require('./reportHeader');
+/* The warranty a finished project becomes. Shared with contractService so
+   the record this raises by itself and the record its own conversion
+   builds are the same thing (owner, 12 Dec 2026). */
+const { warrantyFromProject } = require('./shared/warranty');
 
 /**
  * Project Execution business/application layer.
@@ -823,7 +827,7 @@ async function setStage(projectId, input, actorAuth, deps) {
   let pend = 0;
   let notAppr = 0;
 
-  if (stage === 'Completed' && project.status !== 'In Service') {
+  if (stage === terminalStageFor(project.division) && project.status !== 'In Service') {
     pend = computePendingReturnableMaterial(project);
     notAppr = computeIncompleteOrUnapprovedChecklistCount(project);
     if (pend > 0 && !confirmPendingMaterial) {
@@ -883,16 +887,10 @@ async function setStage(projectId, input, actorAuth, deps) {
     // resave of an already-Completed stage (completionRan stays true, but
     // old===stage) no longer fires a duplicate notification.
     if (completionRan && old !== stage) {
-      await txnDeps.notificationRepo.create(
-        {
-          companyId: actorAuth.companyId,
-          text: `Project "${project.name}" marked Completed. Approve commissioning to convert into 1-year warranty service project.`,
-          date: today,
-          targetRoles: ['service_mgr'],
-          readByUserIds: [],
-        },
-        session
-      );
+      /* The warranty is raised here, not asked for. The notification it
+         sends says it HAS been opened, where the old one asked somebody
+         to go and press a button (owner, 12 Dec 2026). */
+      await raiseWarrantyForCompletedProject({ ...project, ...patch, id: project.id }, actorAuth, txnDeps);
     }
     return updated;
   });
@@ -1080,9 +1078,11 @@ async function releaseLinkedMilestones(project, actorAuth, deps) {
  *     a confirmation; here, blocking would strand the project with nobody
  *     to ask, so instead the quantity is named in the notification and the
  *     chase goes on separately.
- *   · MEP keeps its own quirk: `status` is set to Completed only where the
- *     division's last stage is literally "Completed", which MEP's
- *     ("Delivered") is not. That asymmetry is preserved, not fixed.
+ *   · MEP no longer has its own quirk. Until 12 Dec 2026 `status` was set
+ *     to Completed only where the division's last stage was literally
+ *     "Completed", which MEP's ("Delivered") is not, so an MEP project
+ *     could never finish. The owner was asked and chose that Delivered
+ *     means finished, with everything that follows from it.
  *
  * Returns the project, completed or not, so callers can return it onward.
  */
@@ -1106,7 +1106,9 @@ async function completeIfChecklistFinished(project, actorAuth, deps) {
       { stage: terminal, enteredAt: todayDate(), enteredByUserId: actorAuth.userId || null },
     ],
   };
-  const marksCompleted = terminal === 'Completed';
+  /* Every division's last stage finishes the project now, MEP's
+     "Delivered" included (owner, 12 Dec 2026). */
+  const marksCompleted = Boolean(terminal);
   if (marksCompleted) {
     patch.status = 'Completed';
     patch.endDate = project.endDate || todayDate();
@@ -1142,12 +1144,17 @@ async function completeIfChecklistFinished(project, actorAuth, deps) {
       const pending = computePendingReturnableMaterial(project);
       await txnDeps.notificationRepo.create({
         companyId: actorAuth.companyId,
-        text: `Project "${project.name}" marked Completed${soSuffix} Approve commissioning to convert into 1-year warranty service project.`
+        text: `Project "${project.name}" is completed${soSuffix} A 1 year warranty has been opened for it, with quarterly PM visits scheduled.`
           + (pending > 0 ? ` NOTE: ${pending} returnable material qty is still pending return to office.` : ''),
         date: today,
-        targetRoles: ['service_mgr'],
+        targetRoles: ['service_mgr', 'admin'],
         readByUserIds: [],
       }, session);
+      /* Finished by its checklist rather than by hand -- the warranty is
+         raised either way (owner, 12 Dec 2026). */
+      await raiseWarrantyForCompletedProject(
+        { ...project, ...patch, id: projectId }, actorAuth, txnDeps
+      );
     }
     return updated;
   });
@@ -2347,8 +2354,81 @@ async function exportProjectReportCsv(projectId, actorAuth, deps) {
  * Contract/ServiceCall implementation task can call into Project without
  * having to re-derive this eligibility rule.
  */
+/**
+ * The stage a project of this division ends on.
+ *
+ * HVAC and Solar end on "Completed"; MEP ends on "Delivered". Until
+ * 12 Dec 2026 only the literal word "Completed" finished a project, so an
+ * MEP project could never be finished at all -- it sat on the register for
+ * ever and raised nothing. The owner was asked and chose that Delivered
+ * should mean finished, "fully": the same status, the same completion
+ * checks, the same warranty. So the test is the division's LAST stage, not
+ * a word.
+ */
+function terminalStageFor(division) {
+  const stages = PROJECT_STAGES_BY_DIVISION[division] || [];
+  return stages[stages.length - 1] || '';
+}
+
 function isEligibleForServiceConversion(project) {
-  return project.status === 'Completed' && project.division !== 'MEP';
+  /* MEP was excluded until 12 Dec 2026, when the owner asked for it in. */
+  return project.status === 'Completed';
+}
+
+/**
+ * The AMC record a finished project raises BY ITSELF.
+ *
+ * Owner, 12 Dec 2026: "once the project is completed it should
+ * automatically go to AMC record and I should know from where this AMC
+ * record came." Nobody presses Approve commissioning any more -- the
+ * record is there the moment the project is finished, which is the only
+ * way it can be relied on to exist.
+ *
+ * Two of his decisions are in here, asked rather than assumed:
+ *
+ *   · EVERY division, MEP included. The old conversion left MEP out; he
+ *     asked for it in.
+ *   · The project stays "Completed". It is not flipped to "In Service",
+ *     which is what the old button did, because that word is the service
+ *     department's and nobody there has looked at it yet.
+ *
+ * And one thing that is not a choice: raising it twice is guarded. The
+ * old button was deliberately unguarded (a PWA quirk), which was safe
+ * only while a person pressed it. Something that runs on its own must not
+ * be able to leave two warranties on one site, so a project that already
+ * has a record raises nothing.
+ */
+async function raiseWarrantyForCompletedProject(project, actorAuth, txnDeps) {
+  if (!txnDeps.contractRepo || !txnDeps.contractRepo.create) return null;
+  const { session } = txnDeps;
+
+  const existing = txnDeps.contractRepo.listByCompany
+    ? await txnDeps.contractRepo.listByCompany(actorAuth.companyId)
+    : [];
+  const already = existing.some((c) => c.originatingProjectId
+    && String(c.originatingProjectId) === String(project.id));
+  if (already) return null;
+
+  const contract = await txnDeps.contractRepo.create(
+    {
+      companyId: actorAuth.companyId,
+      ...warrantyFromProject(project, todayDate()),
+    },
+    session
+  );
+
+  await txnDeps.notificationRepo.create(
+    {
+      companyId: actorAuth.companyId,
+      text: `"${project.name}" is completed — a 1 year warranty has been opened for it, with quarterly PM visits scheduled.`,
+      date: todayDate(),
+      targetRoles: ['service_mgr', 'admin'],
+      readByUserIds: [],
+    },
+    session
+  );
+
+  return contract;
 }
 
 async function prepareServiceConversion(projectId, actorAuth, deps) {
@@ -2430,6 +2510,8 @@ module.exports = {
   exportProjectReportCsv,
   prepareServiceConversion,
   isEligibleForServiceConversion,
+  terminalStageFor,
+  raiseWarrantyForCompletedProject,
   listEngineerCandidates,
   getProjectQuotationPdfLink,
   completeIfChecklistFinished,

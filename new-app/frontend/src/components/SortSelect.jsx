@@ -30,8 +30,19 @@ export const SORT_MODES = [
  */
 export const DIVISION_MODE = ['div', 'Division'];
 
-export function modesFor({ division = false } = {}) {
-  return division ? [...SORT_MODES, DIVISION_MODE] : SORT_MODES;
+/*
+ * Owner request (12 Dec 2026): "I should know from where this AMC record
+ * came." Only the AMC / PM list carries a source, so only that register
+ * asks for this mode.
+ */
+export const SOURCE_MODE = ['src', 'Where it came from'];
+
+export function modesFor({ division = false, source = false } = {}) {
+  return [
+    ...SORT_MODES,
+    ...(division ? [DIVISION_MODE] : []),
+    ...(source ? [SOURCE_MODE] : []),
+  ];
 }
 
 /*
@@ -120,7 +131,7 @@ export default function SortSelect({ value, onChange, label = 'Sort', modes = SO
  * sorts to the end rather than to the top, so a blank name never leads the
  * list. The array is copied, never sorted in place.
  */
-export function sortRows(rows, mode, { name, date, division } = {}) {
+export function sortRows(rows, mode, { name, date, division, source } = {}) {
   const list = Array.isArray(rows) ? [...rows] : [];
   if (!mode) return list;
 
@@ -140,6 +151,20 @@ export function sortRows(rows, mode, { name, date, division } = {}) {
       if (!x) return 1;   // nameless rows go last, whichever way round it is
       if (!y) return -1;
       return dir * x.localeCompare(y);
+    });
+  }
+
+  /* The records a project raised, then the ones somebody typed in, each
+     group A – Z inside itself. A row with no source at all sorts last. */
+  if (mode === 'src') {
+    const srcOf = (r) => String((source ? source(r) : r && r.source) || '').trim().toLowerCase();
+    return list.sort((a, b) => {
+      const x = srcOf(a);
+      const y = srcOf(b);
+      if (!x && !y) return nameOf(a).localeCompare(nameOf(b));
+      if (!x) return 1;
+      if (!y) return -1;
+      return x.localeCompare(y) || nameOf(a).localeCompare(nameOf(b));
     });
   }
 

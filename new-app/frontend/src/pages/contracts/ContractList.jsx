@@ -116,7 +116,9 @@ export default function ContractList() {
 
   // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest — on the right.
   /* Owner request (9 Dec 2026): "in sort add division also." */
-  const sortModes = modesFor({ division: true });
+  /* Owner request (12 Dec 2026): "I should know from where this AMC
+     record came" — so the list can also be read in that order. */
+  const sortModes = modesFor({ division: true, source: true });
   const [sort, setSort] = useSort('amc', sortModes);
 
   const shown = useMemo(() => {
@@ -131,6 +133,7 @@ export default function ContractList() {
       name: (r) => `${r.c.site || r.c.customer || ''} ${r.c.address || ''} ${r.c.customer || ''}`,
       date: (r) => r.c.createdAt,
       division: (r) => r.c.division,
+      source: (r) => r.c.source,
     });
   }, [rows, filter, sort]);
 
@@ -288,6 +291,11 @@ export default function ContractList() {
                 <th>Division</th>
                 <th>Cover</th>
                 <th>Covered until</th>
+                {/* Owner request (12 Dec 2026): "I should know from where
+                    this AMC record came." A warranty a finished project
+                    raised says which project; anything else says it was
+                    typed in. */}
+                <th>Source</th>
                 <th>Status</th>
                 {canRaiseEnquiry && <th aria-label="Raise an enquiry" />}
                 {canDelete && <th aria-label="Delete" />}
@@ -297,7 +305,7 @@ export default function ContractList() {
             <tbody>
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={6 + (canRaiseEnquiry ? 1 : 0) + (canDelete ? 1 : 0) + 1} className="muted">
+                  <td colSpan={7 + (canRaiseEnquiry ? 1 : 0) + (canDelete ? 1 : 0) + 1} className="muted">
                     {contracts.length === 0
                       ? 'No AMC or Warranty clients yet.'
                       : `No clients under “${filter}”.`}
@@ -336,6 +344,25 @@ export default function ContractList() {
                     {c.endDate ? fmtDate(c.endDate) : '—'}
                     {pmDue > 0 && (
                       <div className="cell-sub amc-due">{pmDue} PM due</div>
+                    )}
+                  </td>
+                  <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
+                    {c.source === 'project' ? (
+                      <>
+                        <span className="div-chip b-gry">From project</span>
+                        {c.sourceProjectId && (
+                          <button
+                            type="button"
+                            className="name-link"
+                            style={{ display: 'block', marginTop: 3, fontSize: 'var(--fs-xs)' }}
+                            onClick={(e) => { e.stopPropagation(); navigate(`/projects/${c.sourceProjectId}`); }}
+                          >
+                            {(c.sourceLabel || '').replace(/^From project: /, '') || 'Open the project'}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="muted">{c.sourceLabel || 'Added by hand'}</span>
                     )}
                   </td>
                   <td><span className={`status-badge ${statusClass(status)}`}>{status}</span></td>

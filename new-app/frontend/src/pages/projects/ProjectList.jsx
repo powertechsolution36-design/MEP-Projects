@@ -35,7 +35,20 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
 
 const PM_DIVISION = { hvac_pm: 'HVAC', solar_pm: 'Solar', mep_pm: 'MEP' };
 
-export default function ProjectList() {
+/*
+ * Owner request (12 Dec 2026): "Remove completed project from this and
+ * create a page for completed project — don't want to see them with
+ * ongoing or planning projects."
+ *
+ * The register is live work only. Finished work is the same table at its
+ * own address, so the two can never show different columns or sort
+ * differently; only which rows they hold is different. "Finished" is both
+ * Completed and In Service, the owner's answer when asked: In Service is
+ * work that is done and under warranty, not work still running.
+ */
+const FINISHED = ['Completed', 'In Service'];
+
+export default function ProjectList({ finished = false }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [projects, setProjects] = useState([]);
@@ -47,6 +60,8 @@ export default function ProjectList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
+  /* How many rows are on the OTHER page, so the link can say so. */
+  const [otherCount, setOtherCount] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,15 +75,19 @@ export default function ProjectList() {
         api.get(`/api/projects?${params.toString()}`),
         search ? api.get('/api/projects') : null,
       ]);
-      const rows = data.projects || [];
+      const rows = (data.projects || []).filter((p) => FINISHED.includes(p.status) === finished);
       setProjects(rows);
-      setTotal(all ? (all.projects || []).length : rows.length);
+      const every = all
+        ? (all.projects || []).filter((p) => FINISHED.includes(p.status) === finished)
+        : rows;
+      setTotal(every.length);
+      setOtherCount(((all || data).projects || []).filter((p) => FINISHED.includes(p.status) !== finished).length);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, finished]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -113,8 +132,19 @@ export default function ProjectList() {
   return (
     <div className="proj-page">
       <div className="proj-header">
-        <h2>🏗️ {divisionLabel ? `${divisionLabel} Projects` : 'Projects'}</h2>
+        <h2>
+          {finished
+            ? `✅ Completed ${divisionLabel ? `${divisionLabel} ` : ''}Projects`
+            : `🏗️ ${divisionLabel ? `${divisionLabel} Projects` : 'Projects'}`}
+        </h2>
         <div className="proj-actions">
+          {/* The two halves of the register, each a click from the other. */}
+          <button
+            className="btn sec sm"
+            onClick={() => navigate(finished ? '/projects' : '/projects/completed')}
+          >
+            {finished ? `← Projects in hand (${otherCount})` : `Completed (${otherCount}) →`}
+          </button>
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
           <SortSelect value={sort} onChange={setSort} modes={sortModes} />
           {canExport && <button className="btn sec sm" onClick={handleExport}>📥 Report</button>}
@@ -138,8 +168,14 @@ export default function ProjectList() {
       ) : projects.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">🏗️</div>
-          <div className="empty-state-title">No projects found.</div>
-          <p className="muted">A project is created automatically when Sales converts a Sales Order.</p>
+          <div className="empty-state-title">
+            {finished ? 'Nothing finished yet.' : 'No projects found.'}
+          </div>
+          <p className="muted">
+            {finished
+              ? 'A project arrives here once its last stage is marked Completed. A warranty is opened for it at the same time.'
+              : 'A project is created automatically when Sales converts a Sales Order.'}
+          </p>
         </div>
       ) : (
         <div className="table-wrap">

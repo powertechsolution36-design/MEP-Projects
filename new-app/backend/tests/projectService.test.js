@@ -221,11 +221,68 @@ test('listProjects — PM roles see their assigned projects only; other roles se
 
 /* ================= stage / status / completion ================= */
 
-test('setStage — MEP structurally cannot reach status=Completed via the literal stage-string check', async () => {
+/*
+ * This test used to assert the opposite: that MEP could never reach
+ * status=Completed, because the gate read the literal word "Completed"
+ * and MEP's last stage is "Delivered". That was not a rule anybody chose
+ * -- it was a word match -- and it left every MEP project on the register
+ * for ever. Asked on 12 Dec 2026 the owner chose "Delivered = completed,
+ * fully", so the gate is now the division's LAST stage and this asserts
+ * the rule he picked.
+ */
+test('setStage — MEP finishes on its own last stage, Delivered, like the others finish on Completed', async () => {
   const store = createEnquiryFakeStore({ projects: [baseProject({ division: 'MEP', stage: 'Concept' })] });
   const updated = await service.setStage('proj1', { stage: 'Delivered' }, auth({ role: 'mep_pm' }), store);
   assert.equal(updated.stage, 'Delivered');
-  assert.equal(updated.status, 'Ongoing'); // never becomes Completed — MEP has no "Completed" stage value at all
+  assert.equal(updated.status, 'Completed');
+  assert.ok(updated.endDate, 'and it is dated, like any other finished project');
+});
+
+/*
+ * Owner, 12 Dec 2026: "once the project is completed it should
+ * automatically go to AMC record and I should know from where this AMC
+ * record came."
+ */
+test('finishing a project opens a warranty by itself, once, naming the project it came from', async () => {
+  const store = createEnquiryFakeStore({
+    projects: [baseProject({ stage: 'Finishing', checklist: [], customer: 'Gastro Hub', capacity: '40 TR' })],
+  });
+
+  const done = await service.setStage('proj1', { stage: 'Completed' }, auth(), store);
+  assert.equal(done.status, 'Completed');
+  /* Not flipped to "In Service": that word is the service department's,
+     and nobody there has looked at it yet. */
+  assert.notEqual(done.status, 'In Service');
+
+  const raised = store.state.contracts.filter((c) => String(c.originatingProjectId) === 'proj1');
+  assert.equal(raised.length, 1, 'exactly one');
+  const w = raised[0];
+  assert.equal(w.category, 'Warranty');
+  assert.equal(w.amcType, 'Quarterly');
+  assert.equal(w.amount, 0, 'a warranty is never billed');
+  assert.equal(w.scheduledVisits.length, 4, 'four quarterly PM visits');
+  assert.equal(w.site, done.name, 'the site is the project');
+  assert.equal(w.customer, 'Gastro Hub');
+  assert.equal(w.division, 'HVAC', 'it inherits the division rather than asking again');
+
+  /* Re-saving the same stage must not open a second warranty. The old
+     manual button was deliberately unguarded; something that runs on its
+     own cannot be. */
+  await service.setStage('proj1', { stage: 'Completed' }, auth(), store);
+  assert.equal(
+    store.state.contracts.filter((c) => String(c.originatingProjectId) === 'proj1').length, 1,
+    'still exactly one'
+  );
+});
+
+test('a finished MEP project opens a warranty too', async () => {
+  const store = createEnquiryFakeStore({
+    projects: [baseProject({ division: 'MEP', stage: 'Client Review', checklist: [] })],
+  });
+  await service.setStage('proj1', { stage: 'Delivered' }, auth({ role: 'mep_pm' }), store);
+  const raised = store.state.contracts.filter((c) => String(c.originatingProjectId) === 'proj1');
+  assert.equal(raised.length, 1, 'MEP was excluded until the owner asked for it in');
+  assert.equal(raised[0].division, 'MEP');
 });
 
 test('setStage — HVAC/Solar completion gate: blocks on pending returnable material and on incomplete/unapproved checklist, independently overridable, no partial persist', async () => {
@@ -260,9 +317,11 @@ test('setStage — HVAC/Solar completion gate: blocks on pending returnable mate
   assert.equal(completed.status, 'Completed');
   assert.ok(completed.endDate);
 
-  const notif = store.state.notifications.find((n) => /Approve commissioning/.test(n.text));
+  /* The owner made this automatic on 12 Dec 2026, so the notification
+     reports the warranty rather than asking for a button to be pressed. */
+  const notif = store.state.notifications.find((n) => /warranty has been opened/.test(n.text));
   assert.ok(notif);
-  assert.deepEqual(notif.targetRoles, ['service_mgr']);
+  assert.deepEqual(notif.targetRoles, ['service_mgr', 'admin']);
   const financeNotif = store.state.notifications.find((n) => n.targetRoles.includes('finance'));
   assert.ok(financeNotif);
   const adminNotif = store.state.notifications.find((n) => n.targetRoles.includes('admin') && /stage:/.test(n.text));
@@ -597,7 +656,8 @@ test('exportDeliveryChallanCsv and exportProjectReportCsv — exact PWA DC colum
 
 /* ================= service conversion (deferred stub) ================= */
 
-test('prepareServiceConversion — eligibility mirrors the PWA banner condition (Completed and not MEP); does not create a Contract or change status', async () => {
+/* "and not MEP" was dropped on 12 Dec 2026: the owner asked for MEP in. */
+test('prepareServiceConversion — eligibility is Completed, MEP included now; does not create a Contract or change status', async () => {
   const store = createEnquiryFakeStore({ projects: [baseProject({ status: 'Ongoing' })] });
   await assert.rejects(() => service.prepareServiceConversion('proj1', auth({ role: 'service_mgr' }), store), (err) => err.code === 'NOT_ELIGIBLE');
 
@@ -609,7 +669,8 @@ test('prepareServiceConversion — eligibility mirrors the PWA banner condition 
   assert.equal(stillOngoing.status, 'Completed');
 
   const storeMep = createEnquiryFakeStore({ projects: [baseProject({ division: 'MEP', status: 'Completed' })] });
-  await assert.rejects(() => service.prepareServiceConversion('proj1', auth({ role: 'service_mgr' }), storeMep), (err) => err.code === 'NOT_ELIGIBLE');
+  const mep = await service.prepareServiceConversion('proj1', auth({ role: 'service_mgr' }), storeMep);
+  assert.equal(mep.eligible, true, 'MEP was excluded until the owner asked for it in');
 });
 
 /* ================= delay check ================= */
@@ -840,11 +901,18 @@ test('a project with no checklist is never completed by this route', async () =>
   assert.equal(p.stage, 'Planning');
 });
 
-test('MEP keeps its own quirk: it reaches Delivered, and status is not set to Completed', async () => {
+/* MEP's quirk is gone: the owner chose "Delivered = completed, fully"
+   on 12 Dec 2026, so finishing the checklist finishes the project here
+   exactly as it does for HVAC and Solar. */
+test('MEP finishes on Delivered when its checklist is signed off, like the other divisions', async () => {
   const store = checklistStore([pt('One', true, true), pt('Two', true, false)], { division: 'MEP', stage: 'Concept' });
   const after = await service.approveChecklistItem('proj1', 1, {}, auth({ role: 'mep_pm' }), store);
   assert.equal(after.stage, 'Delivered');
-  assert.equal(after.status, 'Ongoing', 'MEP’s last stage is not literally "Completed", so status is untouched');
+  assert.equal(after.status, 'Completed');
+  assert.equal(
+    store.state.contracts.filter((c) => String(c.originatingProjectId) === 'proj1').length, 1,
+    'and its warranty is opened with it'
+  );
 });
 
 test('an already-completed project is not completed a second time', async () => {

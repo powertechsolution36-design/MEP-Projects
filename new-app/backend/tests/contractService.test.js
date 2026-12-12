@@ -151,7 +151,10 @@ test('convertProjectToContract — eligible conversion produces exact Warranty v
   assert.equal(store.state.svcCalls, undefined);
 });
 
-test('convertProjectToContract — ineligible project (not Completed, or division MEP) is rejected', async () => {
+/* "or division MEP" was dropped on 12 Dec 2026: asked whether MEP should
+   raise a warranty like the others, the owner said it should. A project
+   that is not finished is still refused. */
+test('convertProjectToContract — an unfinished project is rejected; a finished MEP one is not', async () => {
   const store = createEnquiryFakeStore({ projects: [baseProject({ status: 'Ongoing' })] });
   await assert.rejects(
     () => service.convertProjectToContract('proj1', auth({ role: 'admin' }), store),
@@ -159,10 +162,9 @@ test('convertProjectToContract — ineligible project (not Completed, or divisio
   );
 
   const store2 = createEnquiryFakeStore({ projects: [baseProject({ division: 'MEP' })] });
-  await assert.rejects(
-    () => service.convertProjectToContract('proj1', auth({ role: 'admin' }), store2),
-    (err) => err.code === 'NOT_ELIGIBLE'
-  );
+  const mep = await service.convertProjectToContract('proj1', auth({ role: 'admin' }), store2);
+  assert.equal(mep.category, 'Warranty');
+  assert.equal(mep.division, 'MEP');
 });
 
 test('convertProjectToContract — role gate: only service_mgr/admin may convert (Decision 6/10)', async () => {
