@@ -19,6 +19,8 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
  *   SO No · Project · Div · Site Type · Cap. · Customer · Stage · Start ·
  *   Engineer(s) · Checklist · Timeline · Target End · Delay · Next Action ·
  *   Next Action Date · Received · Pending · Material Pending Return · Status
+ * The Completed page drops Delay, Next Action and its date (owner,
+ * 12 Dec 2026) — they are about work still to be done.
  * The derived ones (checklist progress, timeline readiness, target end,
  * overdue count, next action, payments, pending returnable material) are
  * computed server-side by projectService.buildProjectListRow — the same
@@ -194,9 +196,14 @@ export default function ProjectList({ finished = false }) {
                 <th>Checklist</th>
                 <th>Timeline</th>
                 <th>Target End</th>
-                <th>Delay</th>
-                <th>Next Action</th>
-                <th>Next Action Date</th>
+                {/* Owner request (12 Dec 2026): "don't need these three
+                    column for completed project." Delay, Next Action and
+                    its date are about work still to be done -- on a
+                    finished job they read "On track" and two dashes, which
+                    is three columns of nothing in the way of the money. */}
+                {!finished && <th>Delay</th>}
+                {!finished && <th>Next Action</th>}
+                {!finished && <th>Next Action Date</th>}
                 <th>Received</th>
                 <th>Pending</th>
                 <th>Material Pending Return</th>
@@ -232,13 +239,17 @@ export default function ProjectList({ finished = false }) {
                         : <span className="status-badge status-lost">Not set</span>}
                     </td>
                     <td>{p.targetEnd || '-'}</td>
-                    <td className={overdue > 0 ? 'due' : undefined}>
-                      {overdue > 0 ? `${overdue} overdue ⚠` : (p.timelineSetReady ? 'On track' : '-')}
-                    </td>
-                    <td>{p.nextAction || '-'}</td>
-                    <td className={p.nextActionOverdue ? 'due' : undefined}>
-                      {p.nextActionDate || '-'}{p.nextActionOverdue ? ' ⚠' : ''}
-                    </td>
+                    {!finished && (
+                      <td className={overdue > 0 ? 'due' : undefined}>
+                        {overdue > 0 ? `${overdue} overdue ⚠` : (p.timelineSetReady ? 'On track' : '-')}
+                      </td>
+                    )}
+                    {!finished && <td>{p.nextAction || '-'}</td>}
+                    {!finished && (
+                      <td className={p.nextActionOverdue ? 'due' : undefined}>
+                        {p.nextActionDate || '-'}{p.nextActionOverdue ? ' ⚠' : ''}
+                      </td>
+                    )}
                     <td className="fg-ok">{pay ? money(pay.received) : '-'}</td>
                     <td className={pay && pay.pending > 0 ? 'due' : undefined}>
                       {pay ? (pay.pending > 0 ? money(pay.pending) : '✔ Clear') : '-'}
