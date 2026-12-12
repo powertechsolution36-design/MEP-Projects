@@ -33,6 +33,10 @@ const MOUNT = {
   quotationTemplate: 'quotation-templates', salesOrder: 'sales-orders', serviceCall: 'service-calls',
   subscription: 'subscriptions', user: 'users', itemName: 'item-names',
   push: 'push-devices',
+  // Who is doing what (owner request, 12 Dec 2026). Read-only, so it
+  // offers nothing this check counts -- but the table must still know
+  // the file, or the check stops rather than quietly skipping it.
+  team: 'team',
 };
 
 /** A path as segments, with every parameter reduced to ':' so

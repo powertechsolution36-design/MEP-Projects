@@ -29,6 +29,7 @@ const { createAmcDocumentRouter } = require('./routes/amcDocumentRoutes');
 const { createPaymentTermTemplateRouter } = require('./routes/paymentTermTemplateRoutes');
 const { createDashboardRouter } = require('./routes/dashboardRoutes');
 const { createDailyTaskRouter } = require('./routes/dailyTaskRoutes');
+const { createTeamRouter } = require('./routes/teamRoutes');
 const { createPublicRouter } = require('./routes/publicRoutes');
 const { createPushRouter } = require('./routes/pushRoutes');
 const { withPushNotifications } = require('./services/pushService');
@@ -200,6 +201,8 @@ function createApp(overrideConfig) {
   app.use('/api/payment-term-templates', createPaymentTermTemplateRouter(businessDeps));
   app.use('/api/dashboard', createDashboardRouter(businessDeps));
   app.use('/api/daily-tasks', createDailyTaskRouter(businessDeps));
+  // Who is doing what (owner request, 12 Dec 2026).
+  app.use('/api/team', createTeamRouter(businessDeps));
   app.use('/api/public', createPublicRouter(businessDeps));
   app.use('/api/push-devices', createPushRouter(businessDeps));
   // Owner decision (27 Oct 2026): the customer portal. /api/portal carries

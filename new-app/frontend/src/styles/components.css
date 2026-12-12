@@ -2809,6 +2809,21 @@
 }
 
 /* ----------------------------------------------------------------
+   Team Work (owner request, 12 Dec 2026) -- who is doing what.
+   ---------------------------------------------------------------- */
+/* A figure that needs somebody's attention, against ones that do not. */
+.tw-late { color: var(--warn-700); }
+.tw-list { list-style: none; margin: 0 0 var(--s-5); padding: 0; }
+.tw-list > li {
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.tw-list > li:last-child { border-bottom: 0; }
+/* The count columns carry a second line in the heading, so they are not
+   the one-line headings .data-table th assumes. */
+.data-table th .cell-sub { white-space: nowrap; text-transform: none; letter-spacing: 0; }
+
+/* ----------------------------------------------------------------
    Adding a client, in two steps (owner request, 12 Dec 2026):
    "adding client there should option for From AMC, From Project and
    New". The three choices, then the record to copy.

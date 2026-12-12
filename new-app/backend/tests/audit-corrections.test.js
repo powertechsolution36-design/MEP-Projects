@@ -209,7 +209,12 @@ test('audit-correction scope guard: only authorized routes and services exist', 
     // quotation — repository-backed, like paymentTermTemplateRoutes.
     'quotationTemplateRoutes.js',
     'salesOrderRoutes.js',
-    'serviceCallRoutes.js', 'subscriptionRoutes.js', 'userRoutes.js',
+    'serviceCallRoutes.js', 'subscriptionRoutes.js',
+    // UPDATE (owner request, 12 Dec 2026): "I want to see all my engineer,
+    // Project manager and manager, what is assigned to them and what they
+    // have completed and what is pending." Read-only, admin only.
+    'teamRoutes.js',
+    'userRoutes.js',
   ]);
   assert.deepEqual(serviceFiles, [
     'amcDocumentService.js',
@@ -282,6 +287,10 @@ test('audit-correction scope guard: only authorized routes and services exist', 
     // contact list an enquiry and a client both now carry.
     'shared',
     'subscriptionService.js',
+    // UPDATE (owner request, 12 Dec 2026): who is doing what — one place
+    // that counts a person's projects, calls, tasks and AMC visits, so the
+    // team screen and the registers cannot disagree.
+    'teamService.js',
     'userService.js',
   ]);
 });

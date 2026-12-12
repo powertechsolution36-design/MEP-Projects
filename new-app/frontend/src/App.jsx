@@ -20,6 +20,7 @@ import SalesOrderClosing from './pages/salesorders/SalesOrderClosing';
 import SalesOrderCreate from './pages/salesorders/SalesOrderCreate';
 import PaymentLedger from './pages/payments/PaymentLedger';
 import ProjectList from './pages/projects/ProjectList';
+import TeamWorkload from './pages/team/TeamWorkload';
 import ProjectDetail from './pages/projects/ProjectDetail';
 
 /* ── Contract/AMC/Warranty module screens (Stage 7 Pass 3B) ── */
@@ -141,6 +142,8 @@ export default function App() {
           {/* ── Stubs (other modules) ── */}
           <Route path="checklists" element={<ChecklistTemplateList />} />
           <Route path="checklists/:id" element={<ChecklistTemplateDetail />} />
+          {/* Who is doing what (owner, 12 Dec 2026). */}
+          <Route path="team" element={<TeamWorkload />} />
           <Route path="projects" element={<ProjectList />} />
           {/* Finished work, at its own address (owner, 12 Dec 2026). Above
               ':id' so "completed" is not read as a project id. */}

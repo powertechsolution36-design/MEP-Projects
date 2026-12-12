@@ -49,6 +49,7 @@ const { createProjectRouter } = require('./routes/projectRoutes');
 const { createContractRouter } = require('./routes/contractRoutes');
 const { createServiceCallRouter } = require('./routes/serviceCallRoutes');
 const { createDailyTaskRouter } = require('./routes/dailyTaskRoutes');
+const { createTeamRouter } = require('./routes/teamRoutes');
 const { createPublicRouter } = require('./routes/publicRoutes');
 const { createPushRouter } = require('./routes/pushRoutes');
 const { createInventoryRouter } = require('./routes/inventoryRoutes');
@@ -285,6 +286,7 @@ function createDevApp(deps, config) {
   app.use('/api/contracts', createContractRouter(fullDeps));
   app.use('/api/service-calls', createServiceCallRouter(fullDeps));
   app.use('/api/daily-tasks', createDailyTaskRouter(fullDeps));
+  app.use('/api/team', createTeamRouter(fullDeps));
   app.use('/api/public', createPublicRouter(fullDeps));
   app.use('/api/push-devices', createPushRouter(fullDeps));
   app.use('/api/inventory', createInventoryRouter(fullDeps));

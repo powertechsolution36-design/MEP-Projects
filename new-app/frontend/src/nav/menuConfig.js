@@ -63,6 +63,10 @@ export const MENUS = {
     ['invreturn', '📥 Material Returns', '/inventory/returns'],
     ['invhistory', '🧾 Inventory Log', '/inventory/history'],
     ['users', '👥 Users', '/users'],
+    // Owner request (12 Dec 2026): "I want to see all my engineer, Project
+    // manager and manager, what is assigned to them and what they have
+    // completed and what is pending." Admin only, his answer when asked.
+    ['team', '🧑‍🔧 Team Work', '/team'],
     ['checklists', '✅ Checklists', '/checklists'],
   ],
   sales: [

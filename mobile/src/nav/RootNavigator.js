@@ -36,6 +36,7 @@ import ServiceCallsScreen from '../screens/ServiceCallsScreen';
 import DailyTasksScreen from '../screens/DailyTasksScreen';
 import ChecklistsScreen from '../screens/ChecklistsScreen';
 import UsersScreen from '../screens/UsersScreen';
+import TeamScreen from '../screens/TeamScreen';
 import CompanyProfileScreen from '../screens/CompanyProfileScreen';
 import CustomerLoginsScreen from '../screens/CustomerLoginsScreen';
 import PlatformScreen from '../screens/PlatformScreen';
@@ -78,6 +79,7 @@ const BUILT = {
   dailyTasks: DailyTasksScreen,
   checklists: ChecklistsScreen,
   users: UsersScreen,
+  team: TeamScreen,
   companyprofile: CompanyProfileScreen,
   customerLogins: CustomerLoginsScreen,
   reports: ReportsScreen,

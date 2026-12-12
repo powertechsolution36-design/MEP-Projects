@@ -1,6 +1,6 @@
 /* GENERATED FILE -- do not edit.
  * Written by scripts/generate-menu.js from
- * new-app/frontend/src/nav/menuConfig.js on 2026-12-09.
+ * new-app/frontend/src/nav/menuConfig.js on 2026-12-12.
  * Change the web app's menu, then run: npm run menu
  */
 export const ROLE_LABELS = {
@@ -140,6 +140,11 @@ export const MENUS = {
       "key": "users",
       "label": "Users",
       "path": "/users"
+    },
+    {
+      "key": "team",
+      "label": "Team Work",
+      "path": "/team"
     },
     {
       "key": "checklists",
