@@ -2758,6 +2758,37 @@
 .row-menu-list button.danger { color: var(--primary); }
 .row-menu-list button.danger:hover { background: var(--brand-50); }
 
+/* ----------------------------------------------------------------
+   The client list's row (owner's approved redesign, 12 Dec 2026).
+   Eight columns became four: the site and the customer are one cell,
+   the division is a chip, and everyone we can ring sits in one cell
+   with the extra people folded behind a chip so that a client with
+   four contacts does not make its row four times the height of its
+   neighbours.
+   ---------------------------------------------------------------- */
+.cl-person { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); }
+.cl-role   { font-weight: var(--fw-normal); color: var(--text-muted); }
+.cl-phone  { font-size: var(--fs-md); color: var(--text-secondary); margin-top: 2px;
+             font-variant-numeric: tabular-nums; }
+/* Something the office still has to fill in — amber, not a dash, because
+   a dash reads as "nothing to add" rather than "nobody has added it". */
+.cl-need   { font-size: var(--fs-xs); color: var(--warn-700); }
+.cl-more-line { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.cl-more {
+  margin-top: 8px;
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--n-100);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.cl-more:hover { background: var(--border-weak, #e7ebef); }
+.cl-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
 /* The "used for" / division / group / shelf row that narrows the lists
    on Stock Transfer and Issue Material (owner, 26 Nov 2026). Set apart
    from the form proper so it reads as a filter, not as something being

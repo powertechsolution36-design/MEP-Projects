@@ -14,6 +14,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import ContactsField from '../../components/ContactsField';
 import SortSelect, { sortRows, useSort, modesFor, divisionOf } from '../../components/SortSelect';
+import { divisionClass } from '../../utils/divisions';
 
 const BLANK = {
   companyName: '', clientName: '', designation: '', phone: '', otherAddresses: [], divisions: [],
@@ -53,6 +54,46 @@ export function propagationNote(p) {
   return parts.join(' ');
 }
 
+/**
+ * Everyone we can ring about this client, best first.
+ *
+ * The client's own person and number is the one the office uses, so it
+ * leads; the people added under Contacts follow in the order they were
+ * entered. The list is what the row shows: the first is on the row, the
+ * rest sit behind the "+N more" chip, which is what keeps every row the
+ * same height however many people a client has.
+ */
+export function contactLines(c) {
+  const out = [];
+  if (c.clientName || c.phone) {
+    out.push({ name: c.clientName || '', role: c.designation || '', phone: c.phone || '' });
+  }
+  for (const p of c.contacts || []) {
+    out.push({ name: p.name || '', role: p.designation || '', phone: p.phone || '' });
+  }
+  return out.filter((p) => p.name || p.phone);
+}
+
+/** Is there a number on this client at all? Drives the "Missing contact" chip. */
+export function hasPhone(c) {
+  return Boolean(c.phone) || (c.contacts || []).some((p) => p.phone);
+}
+
+/** One person on a client row: who they are, then the number to ring. */
+function ContactLine({ person }) {
+  return (
+    <div>
+      <div className="cl-person">
+        {person.name || 'Name not added'}
+        {person.role && <span className="cl-role"> · {person.role}</span>}
+      </div>
+      {person.phone
+        ? <div className="cl-phone">{person.phone}</div>
+        : <div className="cl-need">Phone not added</div>}
+    </div>
+  );
+}
+
 export default function ClientList() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -69,11 +110,26 @@ export default function ClientList() {
   /* Owner request (9 Dec 2026): "in sort add division also." */
   const sortModes = modesFor({ division: true });
   const [sort, setSort] = useSort('clients', sortModes);
+  /* The chips above the table (owner's approved redesign, 12 Dec 2026).
+     A division chip narrows to clients TAGGED with that division --
+     untagged ones read "everyone" and are deliberately left out of a
+     narrowed list, since nobody has said yet that they are HVAC. */
+  const [divFilter, setDivFilter] = useState('');
+  const [needsContact, setNeedsContact] = useState(false);
+  /* Which row has its ... menu open, and where to draw it. */
+  const [menuFor, setMenuFor] = useState(null);
+  /* Which row has its extra contacts unfolded. */
+  const [openContacts, setOpenContacts] = useState(null);
 
   const canDelete = user?.role === 'admin';
   /* The rows in the chosen order — the firm's name is what A–Z means here,
      falling back to the person when a client has no firm. */
-  const shown = sortRows(clients, sort, {
+  const narrowed = clients.filter((c) => {
+    if (divFilter && !(c.divisions || []).includes(divFilter)) return false;
+    if (needsContact && hasPhone(c)) return false;
+    return true;
+  });
+  const shown = sortRows(narrowed, sort, {
     name: (c) => c.companyName || c.clientName,
     division: (c) => divisionOf(c.divisions),
   });
@@ -98,6 +154,21 @@ export default function ClientList() {
     const t = setTimeout(load, 250); // let typing settle before searching
     return () => clearTimeout(t);
   }, [load]);
+
+  /* A click anywhere else, or Escape, closes the open row menu. */
+  useEffect(() => {
+    if (!menuFor) return undefined;
+    function away(e) {
+      if (!e.target.closest || !e.target.closest('.row-menu')) setMenuFor(null);
+    }
+    function esc(e) { if (e.key === 'Escape') setMenuFor(null); }
+    document.addEventListener('click', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('click', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menuFor]);
 
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -174,35 +245,80 @@ export default function ClientList() {
       {importNote && <p style={{ marginTop: 8 }}>{importNote}</p>}
 
       {error && <div className="panel err">{error}</div>}
+
+      {/* The chips above the table — the owner's approved redesign
+          (12 Dec 2026). A division chip narrows to the clients tagged with
+          it; untagged clients read "everyone" and stay out of a narrowed
+          list, because nobody has said yet whose they are. */}
+      <div className="sc-chips" role="group" aria-label="Narrow the client list">
+        <button
+          type="button"
+          className={`sc-chip${divFilter === '' ? ' is-on' : ''}`}
+          aria-pressed={divFilter === ''}
+          onClick={() => setDivFilter('')}
+        >
+          All divisions
+        </button>
+        {['HVAC', 'Solar', 'MEP'].map((d) => (
+          <button
+            key={d}
+            type="button"
+            className={`sc-chip${divFilter === d ? ' is-on' : ''}`}
+            aria-pressed={divFilter === d}
+            onClick={() => setDivFilter(divFilter === d ? '' : d)}
+          >
+            {d}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`sc-chip${needsContact ? ' is-on' : ''}`}
+          aria-pressed={needsContact}
+          onClick={() => setNeedsContact((v) => !v)}
+        >
+          Missing contact
+        </button>
+      </div>
+
       {loading ? <p>Loading…</p> : (
         <div className="panel">
           <p className="muted" style={{ marginTop: 0 }}>
             {clients.length} client{clients.length === 1 ? '' : 's'}
+            {shown.length !== clients.length && ` · showing ${shown.length}`}
           </p>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  {/* The owner's own words (23 Nov 2026): "company name =
-                      Site and Client = Customer Name, do this for every
-                      record." The firm is the site we go to; the customer
-                      is the person we deal with. The fields behind them are
-                      unchanged — this is what they are called. */}
-                  <th>Site</th>
-                  <th>Customer Name</th>
-                  {/* Whose client this is (24 Nov 2026). */}
-                  <th>Divisions</th>
-                  <th>Phone</th>
-                  <th>GST</th>
-                  <th>Contacts</th>
-                  <th>Actions</th>
+                  {/* Four columns, down from eight (owner's approved
+                      redesign, 12 Dec 2026). The owner's own words
+                      (23 Nov 2026): "company name = Site and Client =
+                      Customer Name, do this for every record." Both still
+                      show — the site leads, the customer sits under it,
+                      so the two are one thing to read instead of two
+                      columns to join up. */}
+                  <th style={{ width: '36%' }}>Site / customer</th>
+                  <th style={{ width: '14%' }}>Division</th>
+                  <th style={{ width: '32%' }}>Contacts</th>
+                  <th style={{ width: '18%', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {clients.length === 0 && (
-                  <tr><td colSpan={7} className="muted">No clients yet. Add one, or bring in the AMC / PM list.</td></tr>
+                {shown.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="muted">
+                      {clients.length === 0
+                        ? 'No clients yet. Add one, or bring in the AMC / PM list.'
+                        : 'No client matches these chips.'}
+                    </td>
+                  </tr>
                 )}
-                {shown.map((c) => (
+                {shown.map((c) => {
+                  const people = contactLines(c);
+                  const lead = people[0];
+                  const extra = people.slice(1);
+                  const unfolded = openContacts === c.id;
+                  return (
                   // Owner request (17 Nov 2026): clicking the client opens
                   // them. The row IS the link, the same as the service call,
                   // project and sales order registers — there is no Open
@@ -213,46 +329,134 @@ export default function ClientList() {
                     onClick={() => navigate(`/clients/${c.id}`)}
                   >
                     {/* Owner request (17 Nov 2026): "if i click on their
-                        name it will open". Both names are the link — a
-                        record may be known by the firm or by the person. */}
-                    <td>
-                      {c.companyName
-                        ? <button type="button" className="name-link" onClick={() => navigate(`/clients/${c.id}`)}>{c.companyName}</button>
-                        : '—'}
+                        name it will open". The name is the link; a client
+                        known only by the person has that person as the
+                        heading rather than a dash above an empty line. */}
+                    <td style={{ whiteSpace: 'normal' }}>
+                      <button
+                        type="button"
+                        className="name-link"
+                        onClick={() => navigate(`/clients/${c.id}`)}
+                      >
+                        {c.companyName || c.clientName || 'Unnamed client'}
+                      </button>
+                      {c.companyName && c.clientName && (
+                        <span className="cell-sub">
+                          {c.clientName}{c.designation ? ` · ${c.designation}` : ''}
+                        </span>
+                      )}
+                      {/* GST under the name, on the owner's instruction
+                          (12 Dec 2026) — off the column list, but still on
+                          the row for the clients that have one. */}
+                      {c.gst && <span className="cell-sub">GST {c.gst}</span>}
                     </td>
+
                     <td>
-                      {c.clientName
-                        ? <button type="button" className="name-link" onClick={() => navigate(`/clients/${c.id}`)}>{c.clientName}</button>
-                        : '—'}
-                      {c.designation && <div className="muted" style={{ fontSize: 11 }}>{c.designation}</div>}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
                       {/* Untagged reads "everyone", not a dash — it means
                           nobody has said yet, which is not the same as
-                          nothing (24 Nov 2026). */}
+                          nothing (24 Nov 2026; kept on the owner's
+                          instruction, 12 Dec 2026). */}
                       {(c.divisions || []).length
-                        ? c.divisions.join(' · ')
-                        : <span className="muted">everyone</span>}
+                        ? (c.divisions || []).map((d) => (
+                          <span key={d} className={divisionClass(d)} style={{ marginRight: 4 }}>{d}</span>
+                        ))
+                        : <span className="div-chip b-gry">everyone</span>}
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{c.phone || '—'}</td>
-                    <td style={{ whiteSpace: 'normal', maxWidth: 180 }}>{c.gst || '—'}</td>
-                    <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
-                      {(c.contacts || []).length === 0 ? '—' : (c.contacts || []).map((p, k) => (
-                        <div key={k} style={{ fontSize: 12 }}>
-                          {p.name}{p.designation ? ` (${p.designation})` : ''}{p.phone ? ` · ${p.phone}` : ''}
-                        </div>
-                      ))}
-                    </td>
-                    {/* Edit and Remove act on the row they sit in, so they
-                        must not also open it. */}
-                    <td style={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
-                      <button className="btn sec sm" onClick={() => setForm({ ...BLANK, ...c })}>Edit</button>
-                      {canDelete && (
-                        <button className="btn danger sm" onClick={() => remove(c)} disabled={busy}>Remove</button>
+
+                    <td style={{ whiteSpace: 'normal' }}>
+                      {!lead ? (
+                        <>
+                          <div className="cl-need">No contact added</div>
+                          <button
+                            type="button"
+                            className="name-link"
+                            style={{ fontSize: 'var(--fs-xs)', marginTop: 4 }}
+                            onClick={(e) => { e.stopPropagation(); setForm({ ...BLANK, ...c }); }}
+                          >
+                            Add contact
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <ContactLine person={lead} />
+                          {/* The extra people fold away so that one client
+                              with four contacts cannot make its row four
+                              times the height of its neighbours. */}
+                          {unfolded && extra.map((p, k) => (
+                            <div key={k} className="cl-more-line">
+                              <ContactLine person={p} />
+                            </div>
+                          ))}
+                          {extra.length > 0 && (
+                            <button
+                              type="button"
+                              className="cl-more"
+                              aria-expanded={unfolded}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenContacts(unfolded ? null : c.id);
+                              }}
+                            >
+                              {unfolded
+                                ? 'Hide the others'
+                                : `+${extra.length} more contact${extra.length === 1 ? '' : 's'}`}
+                            </button>
+                          )}
+                        </>
                       )}
                     </td>
+
+                    {/* Edit and Remove act on the row they sit in, so they
+                        must not also open it. Remove sits inside the ...
+                        menu (owner's approved redesign, 12 Dec 2026) so it
+                        cannot be hit by accident while scrolling; it still
+                        asks before it does anything. */}
+                    <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <button className="btn sec sm" onClick={() => setForm({ ...BLANK, ...c })}>Edit</button>
+                        {canDelete && (
+                          <div className="row-menu">
+                            <button
+                              type="button"
+                              className="btn sec sm row-menu-button"
+                              aria-haspopup="menu"
+                              aria-expanded={menuFor?.id === c.id}
+                              aria-label={`More actions for ${c.companyName || c.clientName || 'this client'}`}
+                              onClick={(e) => {
+                                if (menuFor?.id === c.id) { setMenuFor(null); return; }
+                                /* The table scrolls sideways, so a menu
+                                   drawn inside it would be clipped. Pin it
+                                   to the viewport at the button instead. */
+                                const r = e.currentTarget.getBoundingClientRect();
+                                setMenuFor({ id: c.id, top: r.bottom + 4, left: r.right });
+                              }}
+                            >
+                              &#8943;
+                            </button>
+                            {menuFor?.id === c.id && (
+                              <div
+                                className="row-menu-list"
+                                role="menu"
+                                style={{ top: menuFor.top, left: menuFor.left }}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="danger"
+                                  disabled={busy}
+                                  onClick={() => { setMenuFor(null); remove(c); }}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
