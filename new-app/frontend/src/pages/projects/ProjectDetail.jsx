@@ -697,12 +697,20 @@ export default function ProjectDetail() {
   const updates = proj.executionUpdates || [];
   const tlReady = isTimelineReady(proj);
 
+  /*
+   * Owner, 12 Dec 2026, pointing at the empty strip down the right:
+   * "there is this space left." Every panel on this page was pinned to
+   * 900px while the page itself is as wide as any other register, so a
+   * third of the screen sat grey and the facts crowded into three narrow
+   * columns. The panels now take the page's width like every other
+   * screen's do, and the read-out grid fills it (auto-fit, components.css).
+   */
   return (
     <div className="proj-page">
       <button className="btn sec sm" onClick={() => navigate(-1)}>&larr; Back</button>
 
       {/* ======== Identity Panel ======== */}
-      <div className="panel" style={{ maxWidth: 900 }}>
+      <div className="panel">
         <div className="detail-head">
           {renaming ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
@@ -856,7 +864,7 @@ export default function ProjectDetail() {
 
       {/* ======== Engineers ======== */}
       {(proj.assignedEngineerIds || []).length > 0 && (
-        <div className="panel" style={{ maxWidth: 900 }}>
+        <div className="panel">
           <h3>Assigned Engineers</h3>
           <p className="muted">
             {(proj.engineerNames && proj.engineerNames.length)
@@ -870,7 +878,7 @@ export default function ProjectDetail() {
       )}
 
       {/* ======== Timeline Status ======== */}
-      <div className="panel" style={{ maxWidth: 900 }}>
+      <div className="panel">
         <h3>Timeline</h3>
         {proj.timelineSet ? (
           <p className="muted">
@@ -882,7 +890,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* ======== Checklist ======== */}
-      <div className="panel" style={{ maxWidth: 900 }}>
+      <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>Checklist ({checklist.length} points)</h3>
           {isPM && (
@@ -995,7 +1003,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* ======== Execution Updates ======== */}
-      <div className="panel" style={{ maxWidth: 900 }}>
+      <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <h3 style={{ margin: 0 }}>Execution Updates ({updates.length})</h3>
           {canAct && (
