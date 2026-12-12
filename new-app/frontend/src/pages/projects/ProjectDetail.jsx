@@ -333,28 +333,6 @@ export default function ProjectDetail() {
      (projectService.completeIfChecklistFinished). The stage is still shown
      above, as a label. */
 
-  /* ---------- A point releases a payment (owner request, 16 Nov 2026) ----------
-     The point is tied to one of the sales order's milestones. Once the point
-     is both ticked and approved, that milestone goes to Finance by itself. */
-  async function handleMilestoneLink(index, milestoneIndex, collectWithinDays) {
-    setBusy(true);
-    try {
-      const body = { milestoneIndex: milestoneIndex === '' ? null : Number(milestoneIndex) };
-      if (body.milestoneIndex !== null) {
-        const days = collectWithinDays === '' || collectWithinDays === null || collectWithinDays === undefined
-          ? null
-          : Number(collectWithinDays);
-        body.collectWithinDays = Number.isFinite(days) ? days : null;
-      }
-      const data = await api.patch(`/api/projects/${id}/checklist/${index}/milestone-link`, body);
-      applyProject(data.project);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   /* ---------- Vendor ---------- */
   function openVendorModal() {
     setVendorForm(proj.vendor || '');
@@ -716,7 +694,6 @@ export default function ProjectDetail() {
   if (!proj) return <p className="muted">Project not found.</p>;
 
   const checklist = proj.checklist || [];
-  const milestones = proj.paymentMilestones || [];
   const updates = proj.executionUpdates || [];
   const tlReady = isTimelineReady(proj);
 
@@ -934,9 +911,6 @@ export default function ProjectDetail() {
                   <th>Dates / Status</th>
                   <th>Approved</th>
                   <th>PM</th>
-                  {/* Owner request (16 Nov 2026): which payment this point
-                      releases to Finance once it is signed off. */}
-                  <th>Releases payment</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -989,54 +963,6 @@ export default function ProjectDetail() {
                         ) : '—'}
                       </td>
                       <td data-label="PM">{c.pmSigned ? '✅' : '—'}</td>
-                      {/* Owner request (16 Nov 2026): the payment this point
-                          releases. A PM or Admin picks it; everyone else
-                          reads it. Signed off and raised, it says so. */}
-                      <td data-label="Releases payment" style={{ whiteSpace: 'normal', minWidth: 150 }}>
-                        {isPM ? (
-                          <>
-                            <select
-                              value={c.releasesMilestoneIndex === null || c.releasesMilestoneIndex === undefined ? '' : String(c.releasesMilestoneIndex)}
-                              onChange={(e) => handleMilestoneLink(i, e.target.value, c.releaseCollectWithinDays)}
-                              disabled={busy}
-                              aria-label={`Payment released by point ${i + 1}`}
-                              style={{ fontSize: 11, maxWidth: 148 }}
-                            >
-                              <option value="">— no payment —</option>
-                              {milestones.map((m) => (
-                                <option key={m.index} value={m.index}>
-                                  {m.index + 1}. {m.description || 'Milestone'} ({money(m.amount)})
-                                </option>
-                              ))}
-                            </select>
-                            {c.releasesMilestoneIndex !== null && c.releasesMilestoneIndex !== undefined && (
-                              <div style={{ fontSize: 11, marginTop: 2 }}>
-                                collect within{' '}
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  defaultValue={c.releaseCollectWithinDays ?? ''}
-                                  onBlur={(e) => handleMilestoneLink(i, String(c.releasesMilestoneIndex), e.target.value)}
-                                  placeholder="—"
-                                  aria-label={`Collect within days for point ${i + 1}`}
-                                  style={{ width: 38, fontSize: 11 }}
-                                /> days
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <span style={{ fontSize: 11 }}>
-                            {c.releasesMilestoneIndex === null || c.releasesMilestoneIndex === undefined
-                              ? '—'
-                              : (milestones[c.releasesMilestoneIndex]?.description || `Milestone ${Number(c.releasesMilestoneIndex) + 1}`)}
-                          </span>
-                        )}
-                        {c.releasesMilestoneIndex !== null && c.releasesMilestoneIndex !== undefined && (
-                          <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                            {c.done && c.approval?.approverName ? '→ sent to Finance' : 'waits for sign-off'}
-                          </div>
-                        )}
-                      </td>
                       <td data-label="Actions" style={{ whiteSpace: 'nowrap' }}>
                         {canAct && notInService && (
                           <>
