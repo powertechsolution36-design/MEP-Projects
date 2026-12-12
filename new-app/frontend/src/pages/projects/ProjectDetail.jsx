@@ -971,27 +971,36 @@ export default function ProjectDetail() {
                         ) : '—'}
                       </td>
                       <td data-label="PM">{c.pmSigned ? '✅' : '—'}</td>
-                      <td data-label="Actions" style={{ whiteSpace: 'nowrap' }}>
+                      {/* Owner request (12 Dec 2026): "make these buttons
+                          under Actions column little bigger." They were
+                          11px type in a 2px box -- a hard thing to hit, and
+                          the one that deletes a point sat among them. The
+                          size now lives in .chk-act (components.css), and
+                          each carries the name a screen reader reads, since
+                          an icon alone announces nothing. */}
+                      <td data-label="Actions">
+                        <div className="chk-acts">
                         {canAct && notInService && (
                           <>
-                            <button className="btn sec sm" onClick={() => openRemark(i)} title="Remark" style={{ padding: '2px 6px', fontSize: 11 }}>💬</button>
-                            <button className="btn sec sm" onClick={() => handlePhoto(i)} title="Photo" style={{ padding: '2px 6px', fontSize: 11 }}>📷</button>
+                            <button className="btn sec chk-act" onClick={() => openRemark(i)} title="Remark" aria-label={`Remark on point ${i + 1}`}>💬</button>
+                            <button className="btn sec chk-act" onClick={() => handlePhoto(i)} title="Photo" aria-label={`Photograph point ${i + 1}`}>📷</button>
                           </>
                         )}
                         {canApproveThis && (
-                          <button className="btn sec sm" onClick={() => openApprove(i)} title="Approve" style={{ padding: '2px 6px', fontSize: 11 }}>✍️</button>
+                          <button className="btn sec chk-act" onClick={() => openApprove(i)} title="Approve" aria-label={`Approve point ${i + 1}`}>✍️</button>
                         )}
                         {isPM && c.done && c.approval?.approverName && !c.pmSigned && (
-                          <button className="btn sec sm" onClick={() => handlePMSign(i)} title="PM Counter-sign" style={{ padding: '2px 6px', fontSize: 11 }}>🔏</button>
+                          <button className="btn sec chk-act" onClick={() => handlePMSign(i)} title="PM Counter-sign" aria-label={`Counter-sign point ${i + 1} as PM`}>🔏</button>
                         )}
                         {isPM && (
                           <>
                             {/* PWA FACT (index.html:2203): PM can edit and re-date any point; remove only while not done. */}
-                            <button className="btn sec sm" onClick={() => openItemDate(i)} title="Dates" style={{ padding: '2px 6px', fontSize: 11 }}>📅</button>
-                            <button className="btn sec sm" onClick={() => openEditPoint(i)} title="Edit" style={{ padding: '2px 6px', fontSize: 11 }}>✏️</button>
-                            {!c.done && <button className="btn danger sm" onClick={() => handleRemovePoint(i)} title="Remove" style={{ padding: '2px 6px', fontSize: 11 }}>×</button>}
+                            <button className="btn sec chk-act" onClick={() => openItemDate(i)} title="Dates" aria-label={`Dates for point ${i + 1}`}>📅</button>
+                            <button className="btn sec chk-act" onClick={() => openEditPoint(i)} title="Edit" aria-label={`Edit point ${i + 1}`}>✏️</button>
+                            {!c.done && <button className="btn danger chk-act" onClick={() => handleRemovePoint(i)} title="Remove" aria-label={`Remove point ${i + 1}`}>×</button>}
                           </>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );

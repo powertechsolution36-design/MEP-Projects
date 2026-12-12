@@ -2790,6 +2790,25 @@
 .cl-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ----------------------------------------------------------------
+   The row of actions on a checklist point (owner request, 12 Dec
+   2026: "make these buttons under Actions column little bigger").
+   They were 11px type in a 2px box, which is a hard thing to hit
+   with a mouse and impossible with a thumb -- and one of them
+   deletes the point. Square, 34px, with real space between them.
+   ---------------------------------------------------------------- */
+.chk-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.chk-act {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ----------------------------------------------------------------
    Adding a client, in two steps (owner request, 12 Dec 2026):
    "adding client there should option for From AMC, From Project and
    New". The three choices, then the record to copy.
