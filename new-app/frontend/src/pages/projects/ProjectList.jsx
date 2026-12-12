@@ -19,8 +19,9 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
  *   SO No · Project · Div · Site Type · Cap. · Customer · Stage · Start ·
  *   Engineer(s) · Checklist · Timeline · Target End · Delay · Next Action ·
  *   Next Action Date · Received · Pending · Material Pending Return · Status
- * The Completed page drops Delay, Next Action and its date (owner,
- * 12 Dec 2026) — they are about work still to be done.
+ * The Completed page drops Delay, Next Action, its date and Material
+ * Pending Return (owner, 12 Dec 2026) — the first three are about work
+ * still to be done, and the last is now a fact on the project's own page.
  * The derived ones (checklist progress, timeline readiness, target end,
  * overdue count, next action, payments, pending returnable material) are
  * computed server-side by projectService.buildProjectListRow — the same
@@ -183,7 +184,7 @@ export default function ProjectList({ finished = false }) {
         <div className="table-wrap">
           {/* Owner request (12 Dec 2026): the money and the status stay
               put while the rest of this wide table scrolls under them. */}
-          <table className="data-table pin-right">
+          <table className={`data-table pin-right ${finished ? 'pin-3' : 'pin-4'}`}>
             <thead>
               <tr>
                 <th>SO No</th>
@@ -208,7 +209,12 @@ export default function ProjectList({ finished = false }) {
                 {!finished && <th>Next Action Date</th>}
                 <th>Received</th>
                 <th>Pending</th>
-                <th>Material Pending Return</th>
+                {/* Owner request (12 Dec 2026): "remove this from here and
+                    put it inside project." On a finished job it reads a dash
+                    on every row; it is now a fact on the project's own page,
+                    beside the rest of them. The register in hand keeps it --
+                    that is where material still out is worth chasing. */}
+                {!finished && <th>Material Pending Return</th>}
                 <th>Status</th>
               </tr>
             </thead>
@@ -256,7 +262,9 @@ export default function ProjectList({ finished = false }) {
                     <td className={pay && pay.pending > 0 ? 'due' : undefined}>
                       {pay ? (pay.pending > 0 ? money(pay.pending) : '✔ Clear') : '-'}
                     </td>
-                    <td className={pendingReturn > 0 ? 'due' : undefined}>{pendingReturn > 0 ? pendingReturn : '-'}</td>
+                    {!finished && (
+                      <td className={pendingReturn > 0 ? 'due' : undefined}>{pendingReturn > 0 ? pendingReturn : '-'}</td>
+                    )}
                     <td><span className={`status-badge ${statusClass(p.status)}`}>{p.status}</span></td>
                   </tr>
                 );

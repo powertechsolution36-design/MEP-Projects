@@ -38,6 +38,20 @@ function lineBalance(d) {
   return (Number(d.quantity) || 0) - (Number(d.returnedQuantity) || 0);
 }
 
+/**
+ * How much returnable material is still out on site.
+ *
+ * Exported because the project's own facts now show it too (owner,
+ * 12 Dec 2026: "remove this from here and put it inside project"), and
+ * two places counting the same thing their own way is how they come to
+ * disagree.
+ */
+export function materialPendingReturn(project) {
+  return ((project && project.deliveryChallans) || [])
+    .filter((d) => d.returnable)
+    .reduce((a, d) => a + lineBalance(d), 0);
+}
+
 /** PWA FACT (nextDCNo, index.html:2332-2335): max numeric part + 1, per project. */
 function nextChallanNumber(rows) {
   let max = 0;

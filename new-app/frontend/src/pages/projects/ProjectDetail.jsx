@@ -5,7 +5,7 @@ import { API_BASE_URL } from '../../config';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtDate, money } from '../../utils/format';
 import { addDaysKey, todayKey, spreadTimelineDates } from '../../utils/timeline';
-import DeliveryChallanPanel from './DeliveryChallanPanel';
+import DeliveryChallanPanel, { materialPendingReturn } from './DeliveryChallanPanel';
 import SignaturePad from '../../components/SignaturePad';
 import PortalInvitePanel from '../../components/PortalInvitePanel';
 
@@ -751,6 +751,17 @@ export default function ProjectDetail() {
           <div><strong>Vendor:</strong> {proj.vendor || '—'}</div>
           <div><strong>Checklist Template:</strong> {proj.checklistTemplateName || '—'}</div>
           <div><strong>Project Manager:</strong> {proj.projectManagerName || 'Not assigned'}</div>
+          {/* Owner request (12 Dec 2026): "remove this from here and put it
+              inside project." It was a column on the Completed register
+              reading a dash on every row; here it is a fact about the job,
+              beside the rest of them. The challan panel below still shows
+              which lines they are. */}
+          <div>
+            <strong>Material Pending Return:</strong>{' '}
+            {materialPendingReturn(proj) > 0
+              ? <span className="due">{materialPendingReturn(proj)} still on site</span>
+              : 'Nothing out'}
+          </div>
         </div>
 
         {/* Owner request (19 Nov 2026): admin and sales hand the project to
