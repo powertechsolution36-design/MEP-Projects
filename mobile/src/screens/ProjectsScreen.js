@@ -731,15 +731,18 @@ function dayKeyOf(n) {
  * -- the end date is the project's target completion, which is what the
  * server reads back off the last target date.
  *
- * Only the blank ones are filled (his decision when asked): a date somebody
- * typed is theirs and is left alone.
+ * EVERY point is filled, including ones already dated. The owner first
+ * chose blanks-only and then, seeing it, said "fill all the dates": a
+ * button whose result depends on what is already in the boxes is a button
+ * you have to think about, and he would rather press it and then change
+ * the one or two he cares about.
  */
 export function spreadTargetDates(dates, startKey, endKey) {
   const from = dayNumber(startKey);
   const to = dayNumber(endKey);
   if (from === null || to === null || to < from || dates.length === 0) return dates;
   const step = (to - from) / dates.length;
-  return dates.map((d, i) => (d && d.trim() ? d : dayKeyOf(from + step * (i + 1))));
+  return dates.map((_, i) => dayKeyOf(from + step * (i + 1)));
 }
 
 function TimelineForm({ send, busy, err, project, onClose }) {
@@ -758,8 +761,7 @@ function TimelineForm({ send, busy, err, project, onClose }) {
   const [note, setNote] = useState('');
   const setAt = (i) => (v) => setDates((d) => { const n = d.slice(); n[i] = v; return n; });
 
-  const blanks = dates.filter((d) => !d || !d.trim()).length;
-  const canFill = Boolean(start.trim() && end.trim() && blanks > 0);
+  const canFill = Boolean(start.trim() && end.trim() && dates.length > 0);
 
   const fill = () => {
     const filled = spreadTargetDates(dates, start.trim(), end.trim());
@@ -768,15 +770,17 @@ function TimelineForm({ send, busy, err, project, onClose }) {
       return;
     }
     setDates(filled);
-    setNote(`Filled ${blanks} date${blanks === 1 ? '' : 's'}. Change any of them below.`);
+    setNote(`All ${filled.length} date${filled.length === 1 ? '' : 's'} filled, evenly between the two. Change any of them below.`);
   };
 
   return (
     <FormSheet title="Set the target dates" onClose={onClose}>
       <DateField label="Project start" value={start} onChange={setStart} />
       <DateField label="Project end (target)" value={end} onChange={setEnd} />
+      {/* It overwrites every point, so it says so rather than leaving
+          somebody to find out (owner, 12 Dec 2026: "fill all the dates"). */}
       <Button
-        label={blanks === 0 ? 'Every point already has a date' : 'Fill the dates in between'}
+        label="Fill all the dates in between"
         tone="plain"
         disabled={!canFill}
         onPress={fill}
