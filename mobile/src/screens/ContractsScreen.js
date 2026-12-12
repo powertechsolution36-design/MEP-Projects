@@ -109,6 +109,9 @@ export default function ContractsScreen() {
                 <Text style={styles.note} numberOfLines={1}>{textOf(x.site, x.amcType, x.capacity)}</Text>
                 <View style={styles.pills}>
                   <Pill label={x.status || '—'} tone={toneFor(x.status)} />
+                  {/* Where the record came from, on the row itself
+                      (owner, 12 Dec 2026). */}
+                  {x.source === 'project' ? <Pill label="From project" tone="muted" /> : null}
                   {x.division ? <Pill label={x.division} tone="brand" /> : null}
                   {left ? <Pill label={`${left} PM due`} tone="warn" /> : null}
                   {x.payment && x.payment.status === 'Pending' ? <Pill label="Unpaid" tone="warn" /> : null}
@@ -203,6 +206,10 @@ function ContractSheet({ contract, onClose, onChanged }) {
               { label: 'Capacity', value: x.capacity || '—' },
               { label: 'Phone', value: x.phone || '—' },
               { label: 'Email', value: x.email || '—' },
+              /* Owner request (12 Dec 2026): "I should know from where
+                 this AMC record came." A warranty a finished project
+                 raised names it; anything else was typed in. */
+              { label: 'Source', value: x.sourceLabel || 'Added by hand' },
             ],
           },
           {

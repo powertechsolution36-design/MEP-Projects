@@ -45,6 +45,18 @@ const PM_DIV = { hvac_pm: 'HVAC', solar_pm: 'Solar', mep_pm: 'MEP' };
 
 /* The checklist may be ticked only once the timeline is set and at least
    one point has a target date -- the server refuses otherwise. */
+/*
+ * Owner request (12 Dec 2026), made first on the website and asked for
+ * here too: finished work does not belong among the work in hand. The
+ * phone has no room for a second screen, so the list splits in two with a
+ * chip, which is the same split the website makes with its two pages.
+ *
+ * "Finished" is Completed AND In Service: In Service is work that is done
+ * and under warranty, not work still running.
+ */
+const FINISHED = ['Completed', 'In Service'];
+const isFinished = (p) => FINISHED.includes(p.status);
+
 function timelineReady(project) {
   const planned = (project.checklist || []).filter((c) => !!c.targetDate).length;
   return Boolean(project.timelineSet) && planned > 0;
@@ -53,6 +65,8 @@ function timelineReady(project) {
 export default function ProjectsScreen({ route }) {
   const [q, setQ] = useState('');
   const [div, setDiv] = useState('');
+  /* 'live' = planning and ongoing; 'done' = finished. */
+  const [phase, setPhase] = useState('live');
   const [openId, setOpenId] = useState(null);
 
   /*
@@ -78,8 +92,13 @@ export default function ProjectsScreen({ route }) {
 
   const all = state.data || [];
 
+  const inPhase = useMemo(
+    () => all.filter((p) => isFinished(p) === (phase === 'done')),
+    [all, phase]
+  );
+
   const rows = useMemo(() => {
-    let list = all;
+    let list = inPhase;
     if (div) list = list.filter((p) => p.division === div);
     const s = q.trim().toLowerCase();
     if (s) {
@@ -88,7 +107,7 @@ export default function ProjectsScreen({ route }) {
         String(p.customer || p.customerName || '').toLowerCase().includes(s));
     }
     return [...list].sort((a, b) => new Date(b.startDate || 0) - new Date(a.startDate || 0));
-  }, [all, div, q]);
+  }, [inPhase, div, q]);
 
   /* Sorting, the same four orders as the website plus the ones that
      suit this list -- see components/sort.js. */
@@ -105,7 +124,21 @@ export default function ProjectsScreen({ route }) {
         noun="project"
         keyOf={(p) => String(p.id)}
         search={{ value: q, onChange: setQ, placeholder: 'Search project or customer' }}
-        filters={<Chips options={divisionTabs(all)} value={div} onChange={setDiv} />}
+        filters={(
+          <>
+            <Chips
+              options={[
+                { key: 'live', label: 'In hand', count: all.filter((p) => !isFinished(p)).length },
+                { key: 'done', label: 'Completed', count: all.filter(isFinished).length },
+              ]}
+              value={phase}
+              onChange={setPhase}
+            />
+            {/* The division counts follow the half being looked at, so
+                "HVAC 2" means two of the rows on this screen. */}
+            <Chips options={divisionTabs(inPhase)} value={div} onChange={setDiv} />
+          </>
+        )}
         renderItem={({ item: p }) => {
           const list = p.checklist || [];
           const done = list.filter((c) => c.done).length;
@@ -677,17 +710,78 @@ function ApplyTemplateForm({ send, busy, err, project, onClose }) {
   );
 }
 
+/* 'YYYY-MM-DD' both ways, in UTC, so a date never slips a day. */
+function dayNumber(key) {
+  const [y, m, d] = String(key).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return Date.UTC(y, m - 1, d) / 86400000;
+}
+function dayKeyOf(n) {
+  return new Date(Math.round(n) * 86400000).toISOString().slice(0, 10);
+}
+
+/**
+ * The target dates, spread evenly between the start and the end.
+ *
+ * Owner request (12 Dec 2026): "in set the target date need option to put
+ * start and end dates and then auto fill rest."
+ *
+ * The span is cut into as many slices as there are points, so each point
+ * gets a slice of the work and the LAST one lands exactly on the end date
+ * -- the end date is the project's target completion, which is what the
+ * server reads back off the last target date.
+ *
+ * Only the blank ones are filled (his decision when asked): a date somebody
+ * typed is theirs and is left alone.
+ */
+export function spreadTargetDates(dates, startKey, endKey) {
+  const from = dayNumber(startKey);
+  const to = dayNumber(endKey);
+  if (from === null || to === null || to < from || dates.length === 0) return dates;
+  const step = (to - from) / dates.length;
+  return dates.map((d, i) => (d && d.trim() ? d : dayKeyOf(from + step * (i + 1))));
+}
+
 function TimelineForm({ send, busy, err, project, onClose }) {
   const list = project.checklist || [];
   const [start, setStart] = useState(project.startDate ? String(project.startDate).slice(0, 10) : '');
+  /* The project's end IS its last target date -- that is what the server
+     stores -- so the field opens on it rather than on a second number
+     that could disagree with the points below. */
+  const [end, setEnd] = useState(() => {
+    const planned = list.map((c) => (c.targetDate ? String(c.targetDate).slice(0, 10) : '')).filter(Boolean);
+    return planned.length ? planned[planned.length - 1] : '';
+  });
   const [dates, setDates] = useState(
     list.map((c) => (c.targetDate ? String(c.targetDate).slice(0, 10) : ''))
   );
+  const [note, setNote] = useState('');
   const setAt = (i) => (v) => setDates((d) => { const n = d.slice(); n[i] = v; return n; });
+
+  const blanks = dates.filter((d) => !d || !d.trim()).length;
+  const canFill = Boolean(start.trim() && end.trim() && blanks > 0);
+
+  const fill = () => {
+    const filled = spreadTargetDates(dates, start.trim(), end.trim());
+    if (filled === dates) {
+      setNote('Give a start and an end, with the end after the start.');
+      return;
+    }
+    setDates(filled);
+    setNote(`Filled ${blanks} date${blanks === 1 ? '' : 's'}. Change any of them below.`);
+  };
 
   return (
     <FormSheet title="Set the target dates" onClose={onClose}>
       <DateField label="Project start" value={start} onChange={setStart} />
+      <DateField label="Project end (target)" value={end} onChange={setEnd} />
+      <Button
+        label={blanks === 0 ? 'Every point already has a date' : 'Fill the dates in between'}
+        tone="plain"
+        disabled={!canFill}
+        onPress={fill}
+      />
+      {note ? <Banner text={note} /> : null}
       {list.map((c, i) => (
         <DateField key={i} label={`${i + 1}. ${c.text}`} value={dates[i]} onChange={setAt(i)} />
       ))}
