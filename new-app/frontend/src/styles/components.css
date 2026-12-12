@@ -166,6 +166,75 @@
 }
 .panel > .table-wrap { margin: 0 calc(var(--s-1) * -1); }
 
+/* ----------------------------------------------------------------
+   The money, pinned to the right while the rest scrolls under it.
+
+   Owner request (12 Dec 2026), with the last four columns boxed on the
+   Completed Projects table: "keep this marked part fixed on one place
+   and rest can be moved." On a table nineteen columns wide the figures
+   he actually reads were the first thing to scroll out of sight.
+
+   The four are pinned by position from the END of the row, so the rule
+   does not have to know what the columns are called -- only that the
+   last four are the ones to hold. That means their widths must be
+   fixed, since each one's offset is the sum of the widths to its right:
+   110 + 180 + 130 reading leftwards.
+
+   Below 1100px there is no room to hold 550px still, so the pinning
+   lifts and the table scrolls as one again.
+   ---------------------------------------------------------------- */
+@media (min-width: 1100px) {
+  .data-table.pin-right th:nth-last-child(-n + 4),
+  .data-table.pin-right td:nth-last-child(-n + 4) {
+    position: sticky;
+    background: var(--surface);
+  }
+  .data-table.pin-right th:nth-last-child(-n + 4) {
+    background: var(--surface-header);
+    /* Above the pinned body cells it will scroll over, and above the
+       cells to its left that scroll under it. */
+    z-index: calc(var(--z-sticky) + 2);
+  }
+  .data-table.pin-right td:nth-last-child(-n + 4) { z-index: calc(var(--z-sticky) - 1); }
+
+  /* width alone is a suggestion in an auto-laid-out table, and a
+     suggestion is no use here: each cell's offset is the sum of the
+     widths to its right, so a column that comes out narrower than asked
+     leaves a hole in the middle of the held block. min and max pin them
+     for real. */
+  .data-table.pin-right th:nth-last-child(1), .data-table.pin-right td:nth-last-child(1) {
+    right: 0; width: 120px; min-width: 120px; max-width: 120px;
+  }
+  .data-table.pin-right th:nth-last-child(2), .data-table.pin-right td:nth-last-child(2) {
+    right: 120px; width: 190px; min-width: 190px; max-width: 190px;
+  }
+  .data-table.pin-right th:nth-last-child(3), .data-table.pin-right td:nth-last-child(3) {
+    right: 310px; width: 130px; min-width: 130px; max-width: 130px;
+  }
+  .data-table.pin-right th:nth-last-child(4), .data-table.pin-right td:nth-last-child(4) {
+    right: 440px; width: 130px; min-width: 130px; max-width: 130px;
+  }
+
+  /* The edge of the held block, so it reads as pinned rather than as a
+     column that happens to be there. */
+  .data-table.pin-right th:nth-last-child(4),
+  .data-table.pin-right td:nth-last-child(4) {
+    box-shadow: inset 1px 0 0 var(--border), -6px 0 8px -8px rgba(16, 24, 40, .25);
+  }
+
+  /* A sticky cell carries its own background, so the row tints have to
+     be repeated on it or the held block stays white under the hover. */
+  .data-table.pin-right tbody tr:hover > td:nth-last-child(-n + 4) { background: var(--surface-hover); }
+  .data-table.pin-right tr.clickable-row:hover > td:nth-last-child(-n + 4),
+  .data-table.pin-right tr.click:hover > td:nth-last-child(-n + 4) { background: var(--accent-50); }
+  .data-table.pin-right tr.row-bad  > td:nth-last-child(-n + 4) { background: var(--bad-50); }
+  .data-table.pin-right tr.row-warn > td:nth-last-child(-n + 4) { background: var(--warn-50); }
+  .data-table.pin-right tr.row-ok   > td:nth-last-child(-n + 4) { background: var(--ok-50); }
+  .data-table.pin-right tr.row-bad:hover  > td:nth-last-child(-n + 4) { background: var(--bad-100); }
+  .data-table.pin-right tr.row-warn:hover > td:nth-last-child(-n + 4) { background: var(--warn-100); }
+  .data-table.pin-right tr.row-ok:hover   > td:nth-last-child(-n + 4) { background: var(--ok-100); }
+}
+
 .data-table {
   width: 100%;
   border-collapse: separate;

@@ -181,7 +181,9 @@ export default function ProjectList({ finished = false }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="data-table">
+          {/* Owner request (12 Dec 2026): the money and the status stay
+              put while the rest of this wide table scrolls under them. */}
+          <table className="data-table pin-right">
             <thead>
               <tr>
                 <th>SO No</th>
