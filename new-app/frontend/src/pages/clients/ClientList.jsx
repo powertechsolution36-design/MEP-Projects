@@ -120,6 +120,13 @@ export default function ClientList() {
   const [menuFor, setMenuFor] = useState(null);
   /* Which row has its extra contacts unfolded. */
   const [openContacts, setOpenContacts] = useState(null);
+  /* Adding a client, in two steps (owner request, 12 Dec 2026): first
+     where it comes from, then the form. null = not adding; 'pick' = the
+     three choices; 'amc' / 'project' = choosing a record to copy. */
+  const [adding, setAdding] = useState(null);
+  const [sources, setSources] = useState(null);
+  const [sourceSearch, setSourceSearch] = useState('');
+  const [sourceErr, setSourceErr] = useState('');
 
   const canDelete = user?.role === 'admin';
   /* The rows in the chosen order — the firm's name is what A–Z means here,
@@ -217,6 +224,47 @@ export default function ClientList() {
      daily screen invites a click nobody wants. The server route stays
      for one-off use; nothing in the app calls it. */
 
+  /*
+   * Adding a client (owner request, 12 Dec 2026): "adding client there
+   * should option for From AMC, From Project and New."
+   *
+   * The AMC records and the projects are only fetched when he opens the
+   * chooser -- the client list itself should not pay for two more lists
+   * on every visit.
+   */
+  function openAdd() {
+    setSourceErr('');
+    setSourceSearch('');
+    setAdding('pick');
+    if (sources) return;
+    api.get('/api/clients/sources')
+      .then(setSources)
+      .catch((err) => setSourceErr(err.message));
+  }
+
+  /* A chosen AMC record or project fills the form; nothing on the record
+     it came from is touched (the owner's decision when asked). */
+  function copyFrom(row) {
+    setAdding(null);
+    setForm({
+      ...BLANK,
+      companyName: row.companyName || '',
+      clientName: row.clientName || '',
+      address: row.address || '',
+      phone: row.phone || '',
+      divisions: row.divisions || [],
+      contacts: (row.contacts || []).map((p) => ({ ...p })),
+    });
+  }
+
+  const sourceRows = (() => {
+    if (!sources || (adding !== 'amc' && adding !== 'project')) return [];
+    const rows = adding === 'amc' ? sources.amc : sources.projects;
+    const q = sourceSearch.trim().toLowerCase();
+    if (!q) return rows || [];
+    return (rows || []).filter((r) => `${r.companyName} ${r.clientName} ${r.phone}`.toLowerCase().includes(q));
+  })();
+
   return (
     <div className="enq-page">
       <div className="detail-head">
@@ -224,7 +272,7 @@ export default function ClientList() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {/* Owner request (23 Nov 2026): the sort, on the right. */}
           <SortSelect value={sort} onChange={setSort} modes={sortModes} />
-          <button className="btn pri sm" onClick={() => setForm({ ...BLANK })} disabled={busy}>
+          <button className="btn pri sm" onClick={() => openAdd()} disabled={busy}>
             + New Client
           </button>
         </div>
@@ -459,6 +507,89 @@ export default function ClientList() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {adding === 'pick' && (
+        <div className="modal-overlay" onClick={() => setAdding(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <h3>Add a client</h3>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Where are their details coming from? Whichever you pick, the form opens next
+              so you can correct anything before it is saved.
+            </p>
+            <div className="add-choices">
+              <button type="button" className="add-choice" onClick={() => { setSourceSearch(''); setAdding('amc'); }}>
+                <span className="add-choice-t">From AMC</span>
+                <span className="add-choice-s">Copy a firm off an AMC / PM record — its number, its people and where it is.</span>
+              </button>
+              <button type="button" className="add-choice" onClick={() => { setSourceSearch(''); setAdding('project'); }}>
+                <span className="add-choice-t">From Project</span>
+                <span className="add-choice-s">Copy the site and the customer off a project. There is no number on a project, so you add that.</span>
+              </button>
+              <button type="button" className="add-choice" onClick={() => { setAdding(null); setForm({ ...BLANK }); }}>
+                <span className="add-choice-t">New</span>
+                <span className="add-choice-s">A blank form.</span>
+              </button>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn sec sm" onClick={() => setAdding(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(adding === 'amc' || adding === 'project') && (
+        <div className="modal-overlay" onClick={() => setAdding(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 620 }}>
+            <h3>{adding === 'amc' ? 'Copy from an AMC record' : 'Copy from a project'}</h3>
+            {/* Every record is listed, the ones already on the client list
+                marked rather than hidden (the owner's decision when asked):
+                a record missing from here means it does not exist, not that
+                something quietly filtered it out. */}
+            <p className="muted" style={{ marginTop: 0 }}>
+              The ones already on the client list are greyed out. If one is marked wrongly,
+              add them with the blank form instead.
+            </p>
+            <div className="filter-field">
+              <label>Search</label>
+              <input
+                value={sourceSearch}
+                onChange={(e) => setSourceSearch(e.target.value)}
+                placeholder="Name or number"
+                aria-label="Search the records"
+              />
+            </div>
+            {sourceErr && <div className="panel err">{sourceErr}</div>}
+            {!sources && !sourceErr && <p>Loading…</p>}
+            {sources && sourceRows.length === 0 && (
+              <p className="muted">
+                {sourceSearch ? 'Nothing matches that.' : `No ${adding === 'amc' ? 'AMC records' : 'projects'} yet.`}
+              </p>
+            )}
+            <div className="src-list">
+              {sourceRows.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`src-row${r.knownAs ? ' is-known' : ''}`}
+                  disabled={Boolean(r.knownAs)}
+                  onClick={() => copyFrom(r)}
+                >
+                  <span className="src-name">{r.companyName || r.clientName || 'Unnamed'}</span>
+                  <span className="src-sub">
+                    {[r.companyName && r.clientName ? r.clientName : '', r.phone, (r.divisions || []).join(' · ')]
+                      .filter(Boolean).join(' · ') || '—'}
+                  </span>
+                  {r.knownAs && <span className="src-known">already a client — {r.knownAs}</span>}
+                </button>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn sec sm" onClick={() => setAdding('pick')}>Back</button>
+              <button type="button" className="btn sec sm" onClick={() => setAdding(null)}>Cancel</button>
+            </div>
           </div>
         </div>
       )}

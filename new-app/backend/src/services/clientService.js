@@ -574,6 +574,82 @@ async function rememberClient(input, auth, deps) {
 }
 
 /**
+ * What a new client can be copied from (owner request, 12 Dec 2026:
+ * "adding client there should option for From AMC, From Project and New").
+ *
+ * The AMC records and the projects, each marked with the client it is
+ * already on the list as. The owner asked for EVERY record to be listed,
+ * the known ones marked rather than hidden, so that a record missing from
+ * the picker means it does not exist, never that something quietly
+ * filtered it out.
+ *
+ * Read-only. Choosing one copies its details into the form and leaves the
+ * AMC record or the project exactly as it is -- the owner's decision when
+ * asked, over tying the two records together.
+ */
+async function listClientSources(auth, deps) {
+  assertMayUseClients(auth, 'add a client');
+
+  /* Every client once, so the marking is the SAME rule the rest of this
+     module matches by -- names, numbers and what they used to be called. */
+  const clients = await deps.clientRepo.listByCompany(auth.companyId);
+  const known = clients.map((c) => ({
+    keys: clientMatchKeys(c),
+    label: trim(c.companyName) || trim(c.clientName) || 'a client already on the list',
+  }));
+  const knownAs = (names, phones, clientId) => {
+    for (const k of known) {
+      if (matchReason(k.keys, { clientId, names, phones })) return k.label;
+    }
+    return null;
+  };
+
+  const contracts = deps.contractRepo && deps.contractRepo.listByCompany
+    ? await deps.contractRepo.listByCompany(auth.companyId)
+    : [];
+  const projects = deps.projectRepo && deps.projectRepo.listByCompany
+    ? await deps.projectRepo.listByCompany(auth.companyId)
+    : [];
+
+  /* The AMC mapping is importFromContracts's, unchanged: the customer is
+     the firm, the site is where they are. */
+  const amc = contracts.map((c) => {
+    const contacts = buildContacts(c.contacts) || [];
+    return {
+      id: String(c.id || c._id),
+      companyName: trim(c.customer) || trim(c.site),
+      clientName: '',
+      address: trim(c.site),
+      phone: trim(c.phone),
+      divisions: c.division ? [c.division] : [],
+      contacts,
+      knownAs: knownAs(
+        [c.customer, c.site, ...contacts.map((p) => p.name)],
+        [c.phone, ...contacts.map((p) => p.phone)],
+        c.clientId
+      ),
+    };
+  });
+
+  /* A project carries no number of its own, so what it can give is the
+     site and the customer's name. The office fills the rest in. */
+  const fromProjects = projects.map((p) => ({
+    id: String(p.id || p._id),
+    companyName: trim(p.name),
+    clientName: trim(p.customer),
+    address: '',
+    phone: '',
+    divisions: p.division ? [p.division] : [],
+    contacts: [],
+    knownAs: knownAs([p.name, p.customer], [], p.clientId),
+  }));
+
+  const byName = (a, b) => (a.companyName || a.clientName || '')
+    .localeCompare(b.companyName || b.clientName || '');
+  return { amc: amc.sort(byName), projects: fromProjects.sort(byName) };
+}
+
+/**
  * Bring the AMC / PM clients into the list (owner decision, 16 Nov 2026:
  * "seed it from the AMC list once").
  *
@@ -627,6 +703,7 @@ module.exports = {
   updateClient,
   deleteClient,
   rememberClient,
+  listClientSources,
   importFromContracts,
   CLIENT_ROLES,
   normalizeName,

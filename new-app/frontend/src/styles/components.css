@@ -2789,6 +2789,60 @@
 .cl-more:hover { background: var(--border-weak, #e7ebef); }
 .cl-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
+/* ----------------------------------------------------------------
+   Adding a client, in two steps (owner request, 12 Dec 2026):
+   "adding client there should option for From AMC, From Project and
+   New". The three choices, then the record to copy.
+   ---------------------------------------------------------------- */
+.add-choices { display: flex; flex-direction: column; gap: var(--s-3); margin: var(--s-4) 0; }
+.add-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  cursor: pointer;
+}
+.add-choice:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+.add-choice:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.add-choice-t { font-size: var(--fs-md); font-weight: var(--fw-semi); color: var(--text); }
+.add-choice-s { font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* The records to copy from. Every one is listed; the ones already on the
+   client list are greyed and say which client they are, so a record
+   missing from here means it does not exist. */
+.src-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  margin-top: var(--s-3);
+}
+.src-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: var(--s-3) var(--s-5);
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  cursor: pointer;
+}
+.src-list > .src-row:last-child { border-bottom: 0; }
+.src-row:hover:not(:disabled) { background: var(--accent-50); }
+.src-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.src-row:disabled { background: var(--surface-sunken); cursor: not-allowed; }
+.src-name { font-size: var(--fs-md); font-weight: var(--fw-semi); color: var(--text); }
+.src-row:disabled .src-name { color: var(--text-muted); }
+.src-sub { font-size: var(--fs-xs); color: var(--text-secondary); }
+.src-known { font-size: var(--fs-xs); color: var(--warn-700); }
+
 /* The "used for" / division / group / shelf row that narrows the lists
    on Stock Transfer and Issue Material (owner, 26 Nov 2026). Set apart
    from the form proper so it reads as a filter, not as something being

@@ -497,3 +497,65 @@ test('a division-confined login sees its own clients and the ones nobody has tag
   );
   assert.equal((await service.getClient(untagged.id, solar, store)).companyName, 'Nobody has said');
 });
+
+/*
+ * Owner request, 12 Dec 2026, looking at the New Client form:
+ * "adding client there should option for From AMC, From Project and New."
+ *
+ * The picker is read-only, and he asked for EVERY record to be listed with
+ * the known ones marked rather than hidden -- so a record missing from the
+ * picker means it does not exist, never that something filtered it out.
+ */
+test('the add-a-client picker offers the AMC records and the projects, marking the ones already on the list', async () => {
+  const s = store({
+    contracts: [
+      { id: 'k1', companyId: 'co1', customer: 'Gastro Hub', phone: '9422011111', site: 'Pimple Saudagar', division: 'HVAC',
+        contacts: [{ name: 'Mr Rao', designation: 'Owner', phone: '9422011111' }] },
+      { id: 'k2', companyId: 'co1', customer: 'Moto Central', phone: '9422022222', site: 'Navapeth', division: 'Solar', contacts: [] },
+      { id: 'k3', companyId: 'co2', customer: 'Another Company', phone: '9422033333', site: 'Elsewhere', contacts: [] },
+    ],
+    projects: [
+      { id: 'p1', companyId: 'co1', name: 'One North C-2002', customer: 'Yash Gaikwad', division: 'HVAC' },
+      { id: 'p2', companyId: 'co1', name: 'Moto Central showroom', customer: 'Moto Central', division: 'MEP' },
+      { id: 'p3', companyId: 'co2', name: 'Not ours', customer: 'Somebody', division: 'HVAC' },
+    ],
+  });
+
+  /* One of the two AMC firms is on the list already. */
+  await service.createClient({ companyName: 'Moto Central', phone: '9422022222' }, auth(), s);
+
+  const out = await service.listClientSources(auth(), s);
+
+  /* Another company's records are not ours to see. */
+  assert.deepEqual(out.amc.map((r) => r.companyName), ['Gastro Hub', 'Moto Central']);
+  assert.deepEqual(out.projects.map((r) => r.companyName), ['Moto Central showroom', 'One North C-2002']);
+
+  const gastro = out.amc.find((r) => r.companyName === 'Gastro Hub');
+  assert.equal(gastro.knownAs, null, 'not on the list yet');
+  assert.equal(gastro.phone, '9422011111');
+  assert.equal(gastro.address, 'Pimple Saudagar', 'the AMC site is where they are');
+  assert.deepEqual(gastro.divisions, ['HVAC']);
+  assert.equal(gastro.contacts[0].name, 'Mr Rao', 'their people come across too');
+
+  /* Marked, not hidden -- and it says which client it already is. */
+  assert.equal(out.amc.find((r) => r.companyName === 'Moto Central').knownAs, 'Moto Central');
+  assert.equal(out.projects.find((r) => r.companyName === 'Moto Central showroom').knownAs, 'Moto Central',
+    'the project is matched by its customer, not only by its own name');
+
+  const north = out.projects.find((r) => r.companyName === 'One North C-2002');
+  assert.equal(north.knownAs, null);
+  assert.equal(north.clientName, 'Yash Gaikwad', 'the site leads, the customer sits under it');
+  assert.equal(north.phone, '', 'a project carries no number -- the office fills that in');
+
+  /* Read-only: nothing on the AMC records or the projects is touched. */
+  assert.equal(s.state.contracts.find((c) => c.id === 'k1').clientId, undefined);
+  assert.equal(s.state.projects.find((p) => p.id === 'p1').clientId, undefined);
+});
+
+test('only the roles that may use the client list may open the picker', async () => {
+  const s = store({ contracts: [], projects: [] });
+  await assert.rejects(
+    () => service.listClientSources(auth({ role: 'engineer' }), s),
+    /not permitted to add a client/
+  );
+});

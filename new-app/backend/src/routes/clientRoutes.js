@@ -10,6 +10,8 @@
  *   PATCH  /api/clients/:id            edit one — and correct the records
  *                                      that copied their details with them
  *   DELETE /api/clients/:id            remove one (admin only)
+ *   GET    /api/clients/sources        AMC records and projects a new
+ *                                      client can be copied from
  *   POST   /api/clients/import/amc     bring the AMC / PM clients in
  */
 
@@ -27,6 +29,16 @@ function createClientRouter(deps) {
     try {
       const clients = await service.listClients(req.auth, { search: req.query.search }, deps);
       return res.status(200).json({ clients });
+    } catch (err) {
+      return sendError(res, err, 'clientRoutes');
+    }
+  });
+
+  // Mounted above '/:id' so it is not read as an id.
+  router.get('/sources', async (req, res) => {
+    try {
+      const sources = await service.listClientSources(req.auth, deps);
+      return res.status(200).json(sources);
     } catch (err) {
       return sendError(res, err, 'clientRoutes');
     }
