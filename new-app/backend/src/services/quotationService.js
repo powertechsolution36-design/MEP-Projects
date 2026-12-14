@@ -549,6 +549,11 @@ async function convertQuotationToSalesOrder(quotationId, soOverrides, actorAuth,
     projectName: quotation.subject || quotation.customerName || '',
     siteAddress: quotation.customerAddress || '',
     totalCost: quotation.grandTotal || 0,
+    // Same two figures the convert screen pre-fills, so the API path and the
+    // screen agree: equipment section total -> equipment selling, accessories
+    // section total -> accessories cost. Both basic, both overridable below.
+    highSideSelling: quotation.equipmentTotal || 0,
+    lowSideCost: quotation.accessoriesTotal || 0,
     ...given,
     contacts,
   };
