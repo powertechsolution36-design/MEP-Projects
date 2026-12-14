@@ -338,23 +338,24 @@ export default function ClientList() {
             <table className="data-table">
               <thead>
                 <tr>
-                  {/* Four columns, down from eight (owner's approved
-                      redesign, 12 Dec 2026). The owner's own words
-                      (23 Nov 2026): "company name = Site and Client =
-                      Customer Name, do this for every record." Both still
-                      show — the site leads, the customer sits under it,
-                      so the two are one thing to read instead of two
-                      columns to join up. */}
-                  <th style={{ width: '36%' }}>Site / customer</th>
-                  <th style={{ width: '14%' }}>Division</th>
-                  <th style={{ width: '32%' }}>Contacts</th>
+                  {/* Five columns, down from eight (owner's approved
+                      redesign, 12 Dec 2026, amended 14 Dec): "separate site
+                      and customer." They were one cell for two days; with
+                      seventy clients on the list he wants the firm and the
+                      person in columns of their own, so either can be read
+                      down. His words for them (23 Nov 2026): "company name
+                      = Site and Client = Customer Name." */}
+                  <th style={{ width: '26%' }}>Site</th>
+                  <th style={{ width: '18%' }}>Customer Name</th>
+                  <th style={{ width: '12%' }}>Division</th>
+                  <th style={{ width: '26%' }}>Contacts</th>
                   <th style={{ width: '18%', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="muted">
+                    <td colSpan={5} className="muted">
                       {clients.length === 0
                         ? 'No clients yet. Add one, or bring in the AMC / PM list.'
                         : 'No client matches these chips.'}
@@ -377,26 +378,37 @@ export default function ClientList() {
                     onClick={() => navigate(`/clients/${c.id}`)}
                   >
                     {/* Owner request (17 Nov 2026): "if i click on their
-                        name it will open". The name is the link; a client
-                        known only by the person has that person as the
-                        heading rather than a dash above an empty line. */}
+                        name it will open". BOTH names are the link — a
+                        record may be known by the firm or by the person,
+                        and a client with only one of the two still has
+                        something to click. */}
                     <td style={{ whiteSpace: 'normal' }}>
-                      <button
-                        type="button"
-                        className="name-link"
-                        onClick={() => navigate(`/clients/${c.id}`)}
-                      >
-                        {c.companyName || c.clientName || 'Unnamed client'}
-                      </button>
-                      {c.companyName && c.clientName && (
-                        <span className="cell-sub">
-                          {c.clientName}{c.designation ? ` · ${c.designation}` : ''}
-                        </span>
-                      )}
-                      {/* GST under the name, on the owner's instruction
+                      {c.companyName ? (
+                        <button
+                          type="button"
+                          className="name-link"
+                          onClick={() => navigate(`/clients/${c.id}`)}
+                        >
+                          {c.companyName}
+                        </button>
+                      ) : <span className="muted">—</span>}
+                      {/* GST under the site, on the owner's instruction
                           (12 Dec 2026) — off the column list, but still on
                           the row for the clients that have one. */}
                       {c.gst && <span className="cell-sub">GST {c.gst}</span>}
+                    </td>
+
+                    <td style={{ whiteSpace: 'normal' }}>
+                      {c.clientName ? (
+                        <button
+                          type="button"
+                          className="name-link"
+                          onClick={() => navigate(`/clients/${c.id}`)}
+                        >
+                          {c.clientName}
+                        </button>
+                      ) : <span className="muted">—</span>}
+                      {c.designation && <span className="cell-sub">{c.designation}</span>}
                     </td>
 
                     <td>
