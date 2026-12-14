@@ -267,13 +267,15 @@ export default function EnquiryDetail() {
                 <button className="btn pri sm" onClick={() => navigate(`/quotations/new?enquiryId=${id}`)}>
                   Quote this
                 </button>
-                {/* Owner request (20 Nov 2026): "Their no option for sales
-                    order." An order can be raised straight from the lead,
-                    which marks the lead Won when it saves — the quotation
-                    route does the same thing and is still there. */}
-                <button className="btn pri sm" onClick={() => navigate(`/sales-orders/new?enquiryId=${id}`)}>
-                  Create Sales Order
-                </button>
+                {/* "Create Sales Order" stood here from 20 Nov 2026
+                    ("Their no option for sales order") until 14 Dec, when
+                    the owner asked for it to go: "also remove create sales
+                    order from enquiries." That puts the 14 Nov rule back as
+                    the only route — a lead is quoted, and the order is
+                    raised from the quotation the customer accepted, so an
+                    order always has the paper behind it. The Sales Orders
+                    register still has its own "+ New SO" for an order that
+                    never had a lead. */}
                 <button className="btn danger sm" onClick={() => setShowLostModal(true)}>Mark Lost</button>
               </>
             )}

@@ -16,7 +16,7 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
  * The server enforces the same scoping (projectService.listProjects).
  *
  * PWA FACT (index.html:2094): nineteen columns, in this order —
- *   SO No · Project · Div · Site Type · Cap. · Customer · Stage · Start ·
+ *   SO No · Project · Div · Customer · Stage · Start ·
  *   Engineer(s) · Checklist · Timeline · Target End · Delay · Next Action ·
  *   Next Action Date · Received · Pending · Status
  * The Completed page drops Delay, Next Action and its date (owner,
@@ -231,8 +231,10 @@ export default function ProjectList({ finished = false }) {
                 <th>SO No</th>
                 <th>Project</th>
                 <th>Div</th>
-                <th>Site Type</th>
-                <th>Cap.</th>
+                {/* Owner request (14 Dec 2026): "remove these 2 column
+                    from here and also from completed projects." Both read a
+                    dash on nearly every row; they are still on the project's
+                    own page. */}
                 <th>Customer</th>
                 <th>Stage</th>
                 <th>Start</th>
@@ -274,8 +276,7 @@ export default function ProjectList({ finished = false }) {
                     <td>{p.orderNumber || '-'}</td>
                     <td><strong>{p.name}</strong></td>
                     <td><span className={divisionClass(p.division)}>{p.division}</span></td>
-                    <td>{p.siteType || '-'}</td>
-                    <td>{p.capacity || '-'}</td>
+
                     <td>{p.customer || '-'}</td>
                     <td><span className={`status-badge ${stageClass(p)}`}>{p.stage}</span></td>
                     <td>{fmtDate(p.startDate)}</td>
