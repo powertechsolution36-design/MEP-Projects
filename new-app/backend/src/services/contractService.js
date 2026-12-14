@@ -1104,7 +1104,7 @@ async function raiseInstalmentsEarned(contract, actorAuth, deps) {
           projectOrReference: `${contract.site} (AMC)`,
           personName: contract.customer || '',
           phone: contract.phone || '',
-          amount: Number(plan.instalmentAmount) || 0,
+          amount: amcInstalments.amountForInstalment(plan, i),
           remark: amcInstalments.instalmentRemark(plan.mode, i, count),
           lastCallDate: null,
           discussionNotes: '',

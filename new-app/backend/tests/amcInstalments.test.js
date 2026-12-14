@@ -64,16 +64,50 @@ test('"total" is never earned by visits — it was raised at the start', () => {
 
 test('the amount typed in wins over the suggestion, and a blank falls back to it', () => {
   assert.deepEqual(
-    plan.readPlan({ mode: 'each', instalmentAmount: 9000 }, { visitCount: 4, total: 48000 }),
-    { mode: 'each', instalmentAmount: 9000 }
+    plan.readPlan({ mode: 'each', instalmentAmounts: [9000] }, { visitCount: 4, total: 48000 }),
+    { mode: 'each', instalmentAmounts: [9000] }
   );
   assert.deepEqual(
-    plan.readPlan({ mode: 'each', instalmentAmount: '' }, { visitCount: 4, total: 48000 }),
-    { mode: 'each', instalmentAmount: 12000 }
+    plan.readPlan({ mode: 'each', instalmentAmounts: [''] }, { visitCount: 4, total: 48000 }),
+    { mode: 'each', instalmentAmounts: [12000] }
   );
   assert.equal(plan.readPlan({ mode: 'nonsense' }, { visitCount: 4, total: 48000 }).mode, 'total',
     'anything unrecognised is the whole amount, not a silent instalment plan');
   assert.equal(plan.readPlan(undefined, { visitCount: 4, total: 48000 }).mode, 'total');
+});
+
+/* ----------------------------------------------------------------- *
+ * "after every 2 service the they should have 2 different amount"
+ * ----------------------------------------------------------------- */
+
+test('paid after each service the amount is one fixed figure', () => {
+  const got = plan.readPlan({ mode: 'each', instalmentAmounts: [12000] }, { visitCount: 4, total: 48000 });
+  assert.deepEqual(got.instalmentAmounts, [12000], 'one figure, not four');
+  assert.equal(plan.hasPerInstalmentAmounts('each'), false);
+  // and it stands for every one of the four payments
+  for (let i = 0; i < 4; i += 1) assert.equal(plan.amountForInstalment(got, i), 12000);
+});
+
+test('paid after every 2 services the two payments are set apart', () => {
+  const got = plan.readPlan(
+    { mode: 'every2', instalmentAmounts: [30000, 18000] }, { visitCount: 4, total: 48000 }
+  );
+  assert.equal(plan.hasPerInstalmentAmounts('every2'), true);
+  assert.deepEqual(got.instalmentAmounts, [30000, 18000]);
+  assert.equal(plan.amountForInstalment(got, 0), 30000);
+  assert.equal(plan.amountForInstalment(got, 1), 18000);
+});
+
+test('an unset second amount falls back to the even split, not to nothing', () => {
+  const got = plan.readPlan({ mode: 'every2', instalmentAmounts: [30000] }, { visitCount: 4, total: 48000 });
+  assert.deepEqual(got.instalmentAmounts, [30000, 24000]);
+});
+
+test('a plan sent with no amounts at all is split evenly, one figure per payment', () => {
+  assert.deepEqual(
+    plan.readPlan({ mode: 'every2' }, { visitCount: 4, total: 48000 }).instalmentAmounts,
+    [24000, 24000]
+  );
 });
 
 test('what Finance reads on each payment', () => {
@@ -125,7 +159,7 @@ const doVisit = (store, contractId, i, actor) =>
 test('paid in one go, the whole amount reaches Finance the moment the AMC is made', async () => {
   const store = storeWith();
   const { contract, payment } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'total', instalmentAmount: 48000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'total', instalmentAmounts: [48000] } }, auth(), store
   );
   assert.equal(contract.amcPaymentPlan.mode, 'total');
   assert.ok(payment, 'the payment exists');
@@ -151,7 +185,7 @@ test('paid in one go, the visits raise nothing further', async () => {
 test('paid after each service, nothing is raised until a visit is done', async () => {
   const store = storeWith();
   const { contract, payment } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'each', instalmentAmount: 12000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'each', instalmentAmounts: [12000] } }, auth(), store
   );
   assert.equal(payment, null, 'nothing is owed before any work');
   assert.equal((await pendingFor(store, contract.id)).length, 0);
@@ -160,7 +194,7 @@ test('paid after each service, nothing is raised until a visit is done', async (
 test('paid after each service, every completed visit raises one payment', async () => {
   const store = storeWith();
   const { contract } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'each', instalmentAmount: 12000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'each', instalmentAmounts: [12000] } }, auth(), store
   );
   await doVisit(store, contract.id, 0);
   let rows = await pendingFor(store, contract.id);
@@ -176,10 +210,30 @@ test('paid after each service, every completed visit raises one payment', async 
   assert.equal(rows[1].remark, 'AMC payment 2 of 4 — after service 2');
 });
 
+test('the two payments of a 2-service plan are raised at their own amounts', async () => {
+  const store = storeWith();
+  const { contract } = await quotationService.convertQuotationToAmc(
+    'qt1', { paymentPlan: { mode: 'every2', instalmentAmounts: [30000, 18000] } }, auth(), store
+  );
+  assert.deepEqual(contract.amcPaymentPlan.instalmentAmounts, [30000, 18000]);
+  await doVisit(store, contract.id, 0);
+  await doVisit(store, contract.id, 1);
+  let rows = await pendingFor(store, contract.id);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 30000, 'the first agreed figure');
+
+  await doVisit(store, contract.id, 2);
+  await doVisit(store, contract.id, 3);
+  rows = await pendingFor(store, contract.id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].amount, 18000, 'the second, which is not the same');
+  assert.equal(rows.reduce((n, r) => n + r.amount, 0), 48000);
+});
+
 test('paid after every 2 services, the first visit raises nothing and the second raises one', async () => {
   const store = storeWith();
   const { contract } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'every2', instalmentAmount: 24000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'every2', instalmentAmounts: [24000, 24000] } }, auth(), store
   );
   await doVisit(store, contract.id, 0);
   assert.equal((await pendingFor(store, contract.id)).length, 0, 'one service is half the instalment');
@@ -197,11 +251,11 @@ test('paid after every 2 services, the first visit raises nothing and the second
 });
 
 test('the whole year comes to the AMC amount, whichever plan is chosen', async () => {
-  for (const [mode, amount] of [['each', 12000], ['every2', 24000]]) {
+  for (const [mode, amounts] of [['each', [12000]], ['every2', [24000, 24000]]]) {
     const store = storeWith();
     // eslint-disable-next-line no-await-in-loop
     const { contract } = await quotationService.convertQuotationToAmc(
-      'qt1', { paymentPlan: { mode, instalmentAmount: amount } }, auth(), store
+      'qt1', { paymentPlan: { mode, instalmentAmounts: amounts } }, auth(), store
     );
     for (let i = 0; i < 4; i += 1) {
       // eslint-disable-next-line no-await-in-loop
@@ -216,7 +270,7 @@ test('the whole year comes to the AMC amount, whichever plan is chosen', async (
 test('the same visit completed twice does not raise the same payment twice', async () => {
   const store = storeWith();
   const { contract } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'each', instalmentAmount: 12000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'each', instalmentAmounts: [12000] } }, auth(), store
   );
   await doVisit(store, contract.id, 0);
   // A second completion with no visit left due is a no-op in the PM logic;
@@ -251,7 +305,7 @@ test('the engineer finishing a PM visit on a service call is what raises it', as
   // of a cover falls in its start month, so it is due today.
   const store = storeWith();
   const { contract } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'each', instalmentAmount: 12000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'each', instalmentAmounts: [12000] } }, auth(), store
   );
   await contractService.completePmVisitForContract(
     contract.id, auth({ role: 'service_mgr' }), store, {}
@@ -265,7 +319,7 @@ test('the engineer finishing a PM visit on a service call is what raises it', as
 test('Finance is notified, and only Finance', async () => {
   const store = storeWith();
   const { contract } = await quotationService.convertQuotationToAmc(
-    'qt1', { paymentPlan: { mode: 'each', instalmentAmount: 12000 } }, auth(), store
+    'qt1', { paymentPlan: { mode: 'each', instalmentAmounts: [12000] } }, auth(), store
   );
   await doVisit(store, contract.id, 0);
   const forFinance = await store.notificationRepo.listForRole('co1', 'finance', {});

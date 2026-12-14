@@ -69,6 +69,34 @@ function suggestedInstalmentAmount(mode, visitCount, total) {
 }
 
 /**
+ * Does this plan's payments each have their own amount?
+ *
+ * Owner, 14 Dec 2026: "after every service the part amount is fixed but
+ * after every 2 service the they should have 2 different amount." Paid
+ * after each service it is one figure repeated; paid after every two, the
+ * two payments are set separately — 30,000 now and 18,000 later, if that
+ * is what the client agreed.
+ */
+function hasPerInstalmentAmounts(mode) {
+  return mode === 'every2';
+}
+
+/**
+ * What instalment number `i` comes to.
+ *
+ * One amount stands for all of them, which is what "fixed" means; a plan
+ * carrying an amount per payment uses the one at that position. Asking
+ * beyond the end falls back to the first rather than to nothing, so a plan
+ * can never raise a payment of zero by accident.
+ */
+function amountForInstalment(plan, i) {
+  const amounts = (plan && Array.isArray(plan.instalmentAmounts)) ? plan.instalmentAmounts : [];
+  if (!amounts.length) return 0;
+  const at = amounts[i];
+  return Number.isFinite(Number(at)) ? Number(at) : Number(amounts[0]) || 0;
+}
+
+/**
  * How many payments are owed once this many PM visits are done.
  *
  * "total" is not earned by visits — it is raised when the cover is created
@@ -94,20 +122,45 @@ function instalmentRemark(mode, index, count) {
   return `AMC payment ${n} of ${count} — after ${n * 2} services`;
 }
 
-/** The plan as it is stored on the cover, from whatever the screen sent. */
+/** A figure the screen sent, or null when it sent nothing usable. */
+function readAmount(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+}
+
+/**
+ * The plan as it is stored on the cover, from whatever the screen sent.
+ *
+ * The amounts are always an array, one entry per payment the plan makes:
+ * one entry for a fixed plan, one per payment for "after every 2 services".
+ * Anything missing falls back to the even split, so a plan is never stored
+ * without the figures it needs.
+ */
 function readPlan(input, { visitCount, total } = {}) {
   const asked = input && typeof input.mode === 'string' ? input.mode : '';
   const mode = PLAN_MODES.includes(asked) ? asked : 'total';
-  const given = input && input.instalmentAmount;
-  const typed = given === '' || given === null || given === undefined ? null : Number(given);
-  const amount = Number.isFinite(typed) && typed >= 0
-    ? Math.round(typed)
-    : suggestedInstalmentAmount(mode, visitCount, total);
-  return { mode, instalmentAmount: amount };
+  const even = suggestedInstalmentAmount(mode, visitCount, total);
+  const given = input && Array.isArray(input.instalmentAmounts) ? input.instalmentAmounts : null;
+
+  if (hasPerInstalmentAmounts(mode)) {
+    const n = instalmentCount(mode, visitCount);
+    const amounts = [];
+    for (let i = 0; i < n; i += 1) {
+      const typed = given ? readAmount(given[i]) : null;
+      amounts.push(typed === null ? even : typed);
+    }
+    return { mode, instalmentAmounts: amounts.length ? amounts : [even] };
+  }
+
+  const one = readAmount(given ? given[0] : (input && input.instalmentAmount));
+  return { mode, instalmentAmounts: [one === null ? even : one] };
 }
 
 module.exports = {
   PLAN_MODES,
+  hasPerInstalmentAmounts,
+  amountForInstalment,
   visitsPerInstalment,
   instalmentCount,
   suggestedInstalmentAmount,

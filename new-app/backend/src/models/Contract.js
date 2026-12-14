@@ -174,14 +174,17 @@ const contractSchema = new Schema(
      *   total  — the whole amount, raised to Finance when the AMC is made;
      *   each   — one payment as each PM visit is completed;
      *   every2 — one payment as every second PM visit is completed.
-     * `instalmentAmount` is what one payment comes to. The accept screen
-     * fills it from the AMC amount split evenly and the person may change
-     * it, so it is stored rather than recomputed. See
-     * services/shared/amcInstalments.js for the rules.
+     * `instalmentAmounts` holds what each payment comes to: one figure for
+     * a fixed plan, and one PER PAYMENT for "after every 2 services" --
+     * owner, 14 Dec 2026: "after every service the part amount is fixed but
+     * after every 2 service the they should have 2 different amount." The
+     * accept screen fills them from the AMC amount split evenly and the
+     * person may change them, so they are stored rather than recomputed.
+     * See services/shared/amcInstalments.js for the rules.
      */
     amcPaymentPlan: {
       mode: { type: String, enum: ['each', 'every2', 'total'], default: 'total' },
-      instalmentAmount: { type: Number, default: 0, min: 0 },
+      instalmentAmounts: { type: [Number], default: [] },
     },
     payment: { type: amcPaymentSchema, default: () => ({ status: 'Pending' }) },
     renewals: { type: [renewalSchema], default: [] },

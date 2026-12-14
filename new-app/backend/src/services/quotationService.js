@@ -834,14 +834,15 @@ async function convertQuotationToAmc(quotationId, input, actorAuth, deps) {
      * visits — see contractService.completePmVisitForContract.
      */
     let payment = null;
-    if (plan.mode === 'total' && plan.instalmentAmount > 0) {
+    const totalDueNow = amcInstalments.amountForInstalment(plan, 0);
+    if (plan.mode === 'total' && totalDueNow > 0) {
       payment = await txnDeps.paymentRepo.create(
         {
           companyId,
           projectOrReference: `${draft.site} (AMC)`,
           personName: draft.customer,
           phone: draft.phone,
-          amount: plan.instalmentAmount,
+          amount: totalDueNow,
           remark: amcInstalments.instalmentRemark('total', 0, 1),
           lastCallDate: null,
           discussionNotes: '',
@@ -869,7 +870,7 @@ async function convertQuotationToAmc(quotationId, input, actorAuth, deps) {
       await txnDeps.notificationRepo.create(
         {
           companyId,
-          text: `AMC payment due: "${draft.site}" — ${plan.instalmentAmount} to collect.`,
+          text: `AMC payment due: "${draft.site}" — ${totalDueNow} to collect.`,
           date: new Date(),
           targetRoles: ['finance', 'admin'],
           readByUserIds: [],

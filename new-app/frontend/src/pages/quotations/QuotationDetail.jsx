@@ -68,7 +68,9 @@ export default function QuotationDetail() {
   // (owner request, 14 Dec 2026). The amount follows the plan chosen and
   // can then be typed over.
   const [showAmcModal, setShowAmcModal] = useState(false);
-  const [amcPlan, setAmcPlan] = useState({ mode: 'total', instalmentAmount: '' });
+  // instalmentAmounts holds one figure for a fixed plan, and one per
+  // payment for "after every 2 services" — the owner sets those two apart.
+  const [amcPlan, setAmcPlan] = useState({ mode: 'total', instalmentAmounts: [''] });
   // The customer-facing PDF link (owner decision, 22 Oct 2026). The old
   // "Print / Save as PDF" button opened a pop-up window, which the Android
   // app's web view blocks, so nothing happened at all; the PDF is now built
@@ -305,9 +307,29 @@ export default function QuotationDetail() {
     const total = Number(quotation && quotation.grandTotal) || 0;
     return String(Math.round(total / instalmentsFor(mode)));
   }
+  /*
+   * Owner, 14 Dec 2026: "after every service the part amount is fixed but
+   * after every 2 service the they should have 2 different amount." So the
+   * two-service plan gets a box per payment; the others get one.
+   */
+  const perPayment = (mode) => mode === 'every2';
   function chooseAmcPlan(mode) {
-    setAmcPlan({ mode, instalmentAmount: suggestedAmount(mode) });
+    const even = suggestedAmount(mode);
+    setAmcPlan({
+      mode,
+      instalmentAmounts: perPayment(mode) ? Array(instalmentsFor(mode)).fill(even) : [even],
+    });
   }
+  function setAmcAmount(i, value) {
+    setAmcPlan(p => {
+      const next = [...p.instalmentAmounts];
+      next[i] = value;
+      return { ...p, instalmentAmounts: next };
+    });
+  }
+  /* What the per-payment boxes add up to — shown only for that plan, so it
+     is the plain sum of the boxes. */
+  const amcPlanTotal = () => amcPlan.instalmentAmounts.reduce((n, v) => n + (Number(v) || 0), 0);
 
   async function submitAmc() {
     setBusy(true);
@@ -315,7 +337,7 @@ export default function QuotationDetail() {
       const result = await api.post(`/api/quotations/${id}/convert-to-amc`, {
         paymentPlan: {
           mode: amcPlan.mode,
-          instalmentAmount: Number(amcPlan.instalmentAmount) || 0,
+          instalmentAmounts: amcPlan.instalmentAmounts.map(v => Number(v) || 0),
         },
       });
       setShowAmcModal(false);
@@ -615,7 +637,7 @@ export default function QuotationDetail() {
               ? (
                 <button
                   className="btn pri sm"
-                  onClick={() => { setAmcPlan({ mode: 'total', instalmentAmount: suggestedAmount('total') }); setShowAmcModal(true); }}
+                  onClick={() => { chooseAmcPlan('total'); setShowAmcModal(true); }}
                   disabled={busy}
                 >
                   Accepted → Create AMC
@@ -799,21 +821,34 @@ export default function QuotationDetail() {
               </label>
             ))}
 
-            <div className="filter-field">
-              <label>
-                {amcPlan.mode === 'total' ? 'Amount to collect' : 'Amount of each payment'}
-              </label>
-              <input
-                type="number"
-                value={amcPlan.instalmentAmount}
-                onChange={e => setAmcPlan(p => ({ ...p, instalmentAmount: e.target.value }))}
-              />
-              <div className="cell-sub">
-                {amcPlan.mode === 'total'
-                  ? 'The quoted total. Change it if the client agreed something else.'
-                  : `${instalmentsFor(amcPlan.mode)} payments of this, raised as the visits are completed.`}
+            {perPayment(amcPlan.mode) ? (
+              <>
+                {amcPlan.instalmentAmounts.map((value, i) => (
+                  <div className="filter-field" key={i}>
+                    <label>{`Payment ${i + 1} — after ${(i + 1) * 2} services`}</label>
+                    <input type="number" value={value} onChange={e => setAmcAmount(i, e.target.value)} />
+                  </div>
+                ))}
+                <div className="cell-sub">
+                  {`The two payments come to ₹${amcPlanTotal().toLocaleString('en-IN')}`}
+                  {` of the ₹${(Number(quotation && quotation.grandTotal) || 0).toLocaleString('en-IN')} quoted.`}
+                </div>
+              </>
+            ) : (
+              <div className="filter-field">
+                <label>{amcPlan.mode === 'total' ? 'Amount to collect' : 'Amount of each payment'}</label>
+                <input
+                  type="number"
+                  value={amcPlan.instalmentAmounts[0]}
+                  onChange={e => setAmcAmount(0, e.target.value)}
+                />
+                <div className="cell-sub">
+                  {amcPlan.mode === 'total'
+                    ? 'The quoted total. Change it if the client agreed something else.'
+                    : `${instalmentsFor(amcPlan.mode)} payments of this, raised as the visits are completed.`}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="modal-actions">
               <button className="btn sec sm" onClick={() => setShowAmcModal(false)} disabled={busy}>Cancel</button>
