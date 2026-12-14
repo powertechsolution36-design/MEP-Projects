@@ -438,14 +438,19 @@ async function getQuotation(companyId, quotationId, deps) {
    * an ordinary quote.
    */
   let isAmc = false;
+  let enquiryName = '';
   if (q.enquiryId && deps.enquiryRepo && deps.enquiryRepo.findById) {
     try {
-      isAmc = isAmcQuotation(await deps.enquiryRepo.findById(companyId, String(q.enquiryId)));
+      const enquiry = await deps.enquiryRepo.findById(companyId, String(q.enquiryId));
+      isAmc = isAmcQuotation(enquiry);
+      // What the job is called (owner, 14 Dec 2026) — the convert screen
+      // pre-fills the project name from this, as the server does.
+      enquiryName = (enquiry && enquiry.name) || '';
     } catch {
       /* A quotation that cannot reach its lead still opens, as an ordinary one. */
     }
   }
-  return { ...q, isAmcQuotation: isAmc };
+  return { ...q, isAmcQuotation: isAmc, enquiryName };
 }
 
 async function listQuotations(companyId, filters, deps) {
@@ -562,7 +567,18 @@ async function convertQuotationToSalesOrder(quotationId, soOverrides, actorAuth,
   ];
   const overrides = {
     division: quotation.division,
-    projectName: quotation.subject || quotation.customerName || '',
+    /*
+     * Owner, 14 Dec 2026: "the name we type in enquiry will be the project
+     * name" -- for every kind of enquiry, not only AMC -- and then, plainly:
+     * "subject name is not project name site name or customer name should be
+     * project name".
+     *
+     * So the subject is NOT in this chain at all. It is a line about the
+     * offer ("VRF Air-conditioning Offer") and names no site. The lead's own
+     * name is what the job is called; a quotation raised with no lead behind
+     * it falls back to the customer, never to the subject.
+     */
+    projectName: (enquiry && enquiry.name) || quotation.customerName || '',
     siteAddress: quotation.customerAddress || '',
     totalCost: quotation.grandTotal || 0,
     // Same two figures the convert screen pre-fills, so the API path and the
@@ -740,13 +756,13 @@ async function convertQuotationToAmc(quotationId, actorAuth, deps) {
     contacts,
     email: quotation.customerEmail || '',
     /*
-     * Owner, 14 Dec 2026: "the name we type in enquiry will be the project
-     * name." So the site is the lead's own name — "Sneh Resort" — not the
-     * quotation's subject, which is a sentence about the offer and reads
-     * badly in a Site column. The subject and the firm are only fallbacks,
-     * for a lead saved without a name.
+     * Owner, 14 Dec 2026: "subject name is not project name site name or
+     * customer name should be project name." So the site is the lead's own
+     * name — "Sneh Resort" — and never the quotation's subject, which is a
+     * sentence about the offer and reads badly in a Site column. A lead
+     * saved without a name falls back to the customer.
      */
-    site: enquiry.name || quotation.subject || quotation.customerName || 'AMC',
+    site: enquiry.name || quotation.customerName || 'AMC',
     address: quotation.customerAddress || '',
     clientId: quotation.clientId || null,
     capacity: quotation.capacity || '',

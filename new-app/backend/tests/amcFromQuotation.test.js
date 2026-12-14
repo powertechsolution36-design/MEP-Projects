@@ -279,15 +279,13 @@ test('the cover’s own history page counts them by name too', async () => {
   assert.equal(stats.openCalls, 4);
 });
 
-test('a lead saved without a name falls back to the subject, then the firm', async () => {
-  const noName = storeWith({ enquiries: [amcEnquiry({ name: '' })] });
-  const a = await service.convertQuotationToAmc('qt1', auth(), noName);
-  assert.equal(a.contract.site, 'Comprehensive Maintenance Contract for your Air Conditioning System.');
-
-  const bare = storeWith({
-    enquiries: [amcEnquiry({ name: '' })],
-    quotations: [quotation({ subject: '' })],
-  });
-  const b = await service.convertQuotationToAmc('qt1', auth(), bare);
-  assert.equal(b.contract.site, 'Sneh Resort', 'the customer name is the last resort');
+test('a lead saved without a name falls back to the customer, never to the subject', () => {
+  // Owner, 14 Dec 2026: "subject name is not project name site name or
+  // customer name should be project name." The subject is out of the chain.
+  return (async () => {
+    const noName = storeWith({ enquiries: [amcEnquiry({ name: '' })] });
+    const { contract } = await service.convertQuotationToAmc('qt1', auth(), noName);
+    assert.equal(contract.site, 'Sneh Resort', 'the customer, not the subject line');
+    assert.doesNotMatch(contract.site, /Comprehensive Maintenance Contract/);
+  })();
 });

@@ -13,7 +13,7 @@ import DraftBar, { useDrafts } from '../../components/DraftBar';
  * the only route from a lead to an order — the enquiry's own Convert has
  * been removed.
  *
- * Pre-fills from the quotation: subject → projectName, customer address →
+ * Pre-fills from the quotation: the lead's name → projectName, customer address →
  * site, grand total → totalCost, its division, the customer as contact 1;
  * salesTeam = the current user, startDate = today, terms = the boilerplate.
  * Everything is editable before saving.
@@ -59,7 +59,11 @@ export default function QuotationConvert() {
         setQuotation(e);
         setForm({
           division: division || '',
-          projectName: e.subject || e.customerName || '',
+          // Owner, 14 Dec 2026: "the name we type in enquiry will be the
+          // project name" — for every kind of enquiry — and "subject name is
+          // not project name". So the subject is not in this chain; the
+          // server fills the field the same way, and the two always agree.
+          projectName: e.enquiryName || e.customerName || '',
           startDate: today(),
           endDate: '',
           siteAddress: e.customerAddress || '',

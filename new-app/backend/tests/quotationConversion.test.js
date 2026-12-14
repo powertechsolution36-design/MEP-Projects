@@ -310,3 +310,44 @@ test('quotation → sales order — a quotation with no section totals still con
   assert.equal(result.salesOrder.highSideSelling, 0);
   assert.equal(result.salesOrder.lowSideCost, 0);
 });
+
+/*
+ * Owner, 14 Dec 2026: "the name we type in enquiry will be the project name"
+ * — and then, asked whether that was only for AMC: "not only for AMC but for
+ * all types of enquries". The quotation's subject is a line about the offer
+ * ("VRF Air-conditioning Offer") and was becoming the project's name.
+ */
+test('quotation → sales order — the project is named after the lead, not the quotation subject', async () => {
+  const store = storeWith({
+    enquiries: [baseEnquiry({ name: 'Sneh Resort' })],
+    quotations: [baseQuotation({ subject: 'VRF Air-conditioning Offer' })],
+  });
+  const result = await convert(store, {});
+  assert.equal(result.salesOrder.projectName, 'Sneh Resort');
+  assert.equal(result.project.name, 'Sneh Resort');
+});
+
+test('quotation → sales order — a name typed on the convert screen still wins', async () => {
+  const store = storeWith({ enquiries: [baseEnquiry({ name: 'Sneh Resort' })] });
+  const result = await convert(store, { projectName: 'Sneh Resort — Phase 2' });
+  assert.equal(result.salesOrder.projectName, 'Sneh Resort — Phase 2');
+});
+
+test('quotation → sales order — with no lead it falls back to the customer, never the subject', async () => {
+  // Owner, 14 Dec 2026: "subject name is not project name site name or
+  // customer name should be project name."
+  const store = storeWith({
+    quotations: [baseQuotation({ enquiryId: null, subject: 'Ducted Offer', customerName: 'Rishab Showroom' })],
+  });
+  const result = await convert(store, {});
+  assert.equal(result.salesOrder.projectName, 'Rishab Showroom');
+});
+
+test('the convert screen is told the lead’s name, so it pre-fills what the server would', async () => {
+  const store = storeWith({
+    enquiries: [baseEnquiry({ name: 'Sneh Resort' })],
+    quotations: [baseQuotation({ subject: 'VRF Air-conditioning Offer' })],
+  });
+  const q = await service.getQuotation('co1', 'qt1', store);
+  assert.equal(q.enquiryName, 'Sneh Resort');
+});
