@@ -212,6 +212,14 @@ const contractSchema = new Schema(
     amcPaymentPlan: {
       mode: { type: String, enum: ['each', 'every2', 'total'], default: 'total' },
       instalmentAmounts: { type: [Number], default: [] },
+      /*
+       * How many payments were already behind us when the plan was set.
+       * A plan given to an AMC halfway through its year must not post
+       * invoices for visits the team finished months ago, so those are
+       * counted once, here, and never raised. Zero on a cover that had its
+       * plan from the day it was created.
+       */
+      creditedInstalments: { type: Number, default: 0, min: 0 },
     },
     payment: { type: amcPaymentSchema, default: () => ({ status: 'Pending' }) },
     renewals: { type: [renewalSchema], default: [] },

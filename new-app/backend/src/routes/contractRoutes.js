@@ -149,6 +149,19 @@ function createContractRouter(deps) {
    * need option to edit and add it." The parts live on the cover itself —
    * his decision — so they are added, corrected and removed here.
    */
+  /*
+   * Owner request (14 Dec 2026): "also need option that is this payment on
+   * every service or 2 service" — for a cover that already exists, which
+   * never went through the accept screen where the plan is normally set.
+   */
+  router.put(
+    '/:id/payment-plan',
+    handle(async (req, res) => {
+      const contract = await service.setAmcPaymentPlan(req.params.id, req.body, req.auth, deps);
+      res.json({ contract });
+    })
+  );
+
   router.post(
     '/:id/payment/parts',
     handle(async (req, res) => {

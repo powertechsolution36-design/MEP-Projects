@@ -110,6 +110,10 @@ export default function ContractDetail() {
   const [showPart, setShowPart] = useState(false);
   const [editingPart, setEditingPart] = useState(null);
   const [partForm, setPartForm] = useState({ amount: '', date: '', mode: '', reference: '', note: '' });
+  // How the cover is to be paid for, for an AMC that never went through the
+  // accept screen (owner request, 14 Dec 2026).
+  const [showPlan, setShowPlan] = useState(false);
+  const [planForm, setPlanForm] = useState({ mode: 'total', instalmentAmounts: [''] });
   const [payForm, setPayForm] = useState({ amountPaid: '', paidOn: today(), mode: 'UPI', reference: '' });
   const [showRenew, setShowRenew] = useState(false);
   const [renewForm, setRenewForm] = useState({ startDate: '', endDate: '', amount: '', amcType: 'Quarterly' });
@@ -182,6 +186,65 @@ export default function ContractDetail() {
       : blankPart());
     setShowPart(true);
   }
+  /* The visits this cover has, which is what the plan divides into. */
+  function visitCount() {
+    const sites = c.sites && c.sites.length ? c.sites : [{ scheduledVisits: c.scheduledVisits || [] }];
+    return sites.reduce((n, x) => n + ((x.scheduledVisits || []).length), 0);
+  }
+  /* The same fallback the server uses when the calendar is empty. */
+  function visitsForType() {
+    if (c.amcType === 'Monthly') return 12;
+    if (c.amcType === 'Half-Yearly') return 2;
+    return 4;
+  }
+  function planPayments(mode) {
+    if (mode === 'total') return 1;
+    const v = visitCount() || visitsForType();
+    return mode === 'each' ? v : Math.ceil(v / 2);
+  }
+  const planPerPayment = (mode) => mode === 'every2';
+  function choosePlan(mode) {
+    const even = String(Math.round((Number(c.amount) || 0) / planPayments(mode)));
+    setPlanForm({
+      mode,
+      instalmentAmounts: planPerPayment(mode) ? Array(planPayments(mode)).fill(even) : [even],
+    });
+  }
+  function openPlan() {
+    const existing = c.amcPaymentPlan || {};
+    const mode = existing.mode || 'total';
+    const amounts = (existing.instalmentAmounts || []).map(String);
+    const even = String(Math.round((Number(c.amount) || 0) / planPayments(mode)));
+    setPlanForm({
+      mode,
+      instalmentAmounts: amounts.length
+        ? amounts
+        : (planPerPayment(mode) ? Array(planPayments(mode)).fill(even) : [even]),
+    });
+    setShowPlan(true);
+    setShowPay(false);
+    setShowPart(false);
+    setShowRenew(false);
+  }
+  async function savePlan(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.put(`/api/contracts/${id}/payment-plan`, {
+        mode: planForm.mode,
+        instalmentAmounts: planForm.instalmentAmounts.map((v) => Number(v) || 0),
+      });
+      setShowPlan(false);
+      setNotice('Payment plan saved. Each completed PM visit from here on raises its payment to Finance.');
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function savePart(e) {
     e.preventDefault();
     setBusy(true);
@@ -412,7 +475,12 @@ export default function ContractDetail() {
             Offered whether or not the cover was marked paid long ago — an
             old AMC settled in instalments is exactly the case he described. */}
         {PAYMENT_ROLES.includes(role) && (
-          <button className="btn sm sec" onClick={() => { setShowPay(false); setShowRenew(false); openPart(null); }}>Add part payment</button>
+          <button className="btn sm sec" onClick={() => { setShowPay(false); setShowRenew(false); setShowPlan(false); openPart(null); }}>Add part payment</button>
+        )}
+        {/* Owner request (14 Dec 2026): when the money is collected — for a
+            cover that never went through the accept screen. */}
+        {PAYMENT_ROLES.includes(role) && (
+          <button className="btn sm sec" onClick={openPlan}>Payment plan</button>
         )}
         {MANAGE_ROLES.includes(role) && (
           <button className="btn sm sec" onClick={() => { setShowRenew((v) => !v); setShowPay(false); }}>Renew AMC</button>
@@ -443,6 +511,56 @@ export default function ContractDetail() {
 
       {notice && <div className="panel" style={{ borderLeft: '4px solid #137a47' }}>{notice}</div>}
       {error && <div className="panel" style={{ borderLeft: '4px solid #d92b2b', color: '#b91c1c' }}>{error}</div>}
+
+      {showPlan && (
+        <form className="panel" onSubmit={savePlan}>
+          <h3 style={{ marginTop: 0 }}>When is the payment collected?</h3>
+          {[
+            ['total', 'The whole amount', 'One payment for the year, raised to Finance when you save this.'],
+            ['each', 'After each service', `One payment after every PM visit — ${planPayments('each')} in the year.`],
+            ['every2', 'After every 2 services', `One payment after every second PM visit — ${planPayments('every2')} in the year.`],
+          ].map(([mode, label, help]) => (
+            <label key={mode} style={{ display: 'block', marginBottom: 8, cursor: 'pointer' }}>
+              <input
+                type="radio"
+                name="amcPlanMode"
+                checked={planForm.mode === mode}
+                onChange={() => choosePlan(mode)}
+                style={{ marginRight: 8 }}
+              />
+              <strong>{label}</strong>
+              <div className="cell-sub" style={{ marginLeft: 24 }}>{help}</div>
+            </label>
+          ))}
+          <div className="form-grid">
+            {planForm.instalmentAmounts.map((value, i) => (
+              <label className="filter-field" key={i}>
+                {planPerPayment(planForm.mode)
+                  ? `Payment ${i + 1} — after ${(i + 1) * 2} services`
+                  : (planForm.mode === 'total' ? 'Amount' : 'Amount of each payment')}
+                <input
+                  type="number"
+                  min={0}
+                  value={value}
+                  onChange={(e) => setPlanForm((x) => {
+                    const next = [...x.instalmentAmounts];
+                    next[i] = e.target.value;
+                    return { ...x, instalmentAmounts: next };
+                  })}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="muted" style={{ fontSize: 13 }}>
+            This looks forward only. PM visits already completed are not billed again —
+            put whatever has already been collected in the part payments below.
+          </p>
+          <div className="detail-actions" style={{ marginTop: 8 }}>
+            <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save plan'}</button>
+            <button type="button" className="btn sec" onClick={() => setShowPlan(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
 
       {/* ---- Part payments (owner request, 14 Dec 2026) ---- */}
       {(c.payment.parts || []).length > 0 && (

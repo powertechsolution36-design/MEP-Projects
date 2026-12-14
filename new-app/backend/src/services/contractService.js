@@ -725,6 +725,101 @@ async function writeParts(contract, payment, parts, actorAuth, deps) {
   return { ...updated, status: computeContractStatus(updated), payment: paymentOf(updated) };
 }
 
+/**
+ * Set how an existing cover is to be paid for.
+ *
+ * Owner request (14 Dec 2026), looking at an old AMC: "also need option
+ * that is this payment on every service or 2 service." The plan is chosen
+ * when a quotation is accepted, so every cover registered before that --
+ * and every one typed in by hand -- has none. This is where one is given.
+ *
+ * It looks FORWARD only. Visits already completed are not billed again:
+ * setting "after each service" on a cover whose visits are three-quarters
+ * done does not post three invoices to Finance out of nowhere. What has
+ * already been collected belongs in the part payments beside it; from here
+ * on, each completed visit raises its own.
+ */
+async function setAmcPaymentPlan(contractId, input, actorAuth, deps) {
+  const { contract } = await loadForPartPayment(contractId, actorAuth, deps);
+  /*
+   * A cover registered by hand may have no calendar yet, so the plan is
+   * divided by the visits its frequency gives it rather than by nothing.
+   */
+  const visits = scheduledVisitCount(contract) || amcInstalments.visitsForAmcType(contract.amcType);
+  const plan = amcInstalments.readPlan(input, { visitCount: visits, total: Number(contract.amount) || 0 });
+  /*
+   * Everything the completed visits would already have earned is written
+   * off here, once. Without this, the NEXT completed visit would look back
+   * over the whole year and post an invoice for every visit before it too.
+   */
+  plan.creditedInstalments = amcInstalments.instalmentsDueAfter(
+    plan.mode, completedVisitCount(contract), visits
+  );
+  const updated = await deps.contractRepo.update(actorAuth.companyId, contractId, { amcPaymentPlan: plan });
+
+  /*
+   * "The whole amount" is not earned by visits, so if it waited for one it
+   * would wait for ever. It is raised here, once, the same as when a
+   * quotation is accepted — and only if this cover has no payment raised
+   * against it already, so saving the plan twice does not bill twice.
+   */
+  if (plan.mode === 'total') {
+    await raiseTotalIfUnraised(updated, actorAuth, deps);
+  }
+  return { ...updated, status: computeContractStatus(updated), payment: paymentOf(updated) };
+}
+
+/** The one payment a "whole amount" plan makes, unless it is already there. */
+async function raiseTotalIfUnraised(contract, actorAuth, deps) {
+  const amount = amcInstalments.amountForInstalment(contract.amcPaymentPlan, 0);
+  if (!(amount > 0)) return null;
+  if (!deps.paymentRepo || !deps.paymentRepo.listByContract) return null;
+  try {
+    const existing = await deps.paymentRepo.listByContract(actorAuth.companyId, contract.id);
+    if (existing.length) return null;
+    const payment = await deps.paymentRepo.create({
+      companyId: actorAuth.companyId,
+      projectOrReference: `${contract.site} (AMC)`,
+      personName: contract.customer || '',
+      phone: contract.phone || '',
+      amount,
+      remark: amcInstalments.instalmentRemark('total', 0, 1),
+      lastCallDate: null,
+      discussionNotes: '',
+      nextCallDate: null,
+      status: 'Pending',
+      salesOrderId: null,
+      milestoneIndex: null,
+      contractId: contract.id,
+      amcInstalmentIndex: 0,
+      partPayments: [],
+      raisedToFinance: {
+        raisedByUserId: actorAuth.userId,
+        raisedByRole: actorAuth.role,
+        raisedDate: todayDate(),
+        collectByDate: null,
+        priority: 'Normal',
+        note: 'AMC payment plan set',
+      },
+      receivedDate: null,
+    });
+    if (deps.notificationRepo && deps.notificationRepo.create) {
+      await deps.notificationRepo.create({
+        companyId: actorAuth.companyId,
+        text: `AMC payment due: "${contract.site}" — ${amount} to collect.`,
+        date: todayDate(),
+        targetRoles: ['finance', 'admin'],
+        readByUserIds: [],
+      });
+    }
+    return payment;
+  } catch (err) {
+    // The plan is saved either way; Finance can raise it by hand.
+    console.error('[contractService] AMC total not raised:', err && err.message ? err.message : err);
+    return null;
+  }
+}
+
 /** Owner request (14 Dec 2026): add a part payment to an AMC. */
 async function addAmcPartPayment(contractId, input, actorAuth, deps) {
   const { contract, payment, parts } = await loadForPartPayment(contractId, actorAuth, deps);
@@ -1213,16 +1308,19 @@ async function raiseInstalmentsEarned(contract, actorAuth, deps) {
   if (!plan || (plan.mode !== 'each' && plan.mode !== 'every2')) return [];
   if (!deps.paymentRepo || !deps.paymentRepo.listByContract) return [];
 
-  const visits = scheduledVisitCount(contract);
+  const visits = scheduledVisitCount(contract) || amcInstalments.visitsForAmcType(contract.amcType);
   const owed = amcInstalments.instalmentsDueAfter(plan.mode, completedVisitCount(contract), visits);
   if (owed <= 0) return [];
 
   const count = amcInstalments.instalmentCount(plan.mode, visits);
+  // Payments written off when the plan was given to a cover already part
+  // way through its year are never raised.
+  const credited = Math.max(0, Number(plan.creditedInstalments) || 0);
   const raised = [];
   try {
     const existing = await deps.paymentRepo.listByContract(actorAuth.companyId, contract.id);
     const taken = new Set(existing.map((p) => Number(p.amcInstalmentIndex)));
-    for (let i = 0; i < owed; i += 1) {
+    for (let i = credited; i < owed; i += 1) {
       if (taken.has(i)) continue;
       const payment = await deps.paymentRepo.create( // eslint-disable-line no-await-in-loop
         {
@@ -1515,6 +1613,7 @@ async function deleteContract(contractId, actorAuth, deps) {
 
 module.exports = {
   tallyCallsByContract,
+  setAmcPaymentPlan,
   addAmcPartPayment,
   editAmcPartPayment,
   removeAmcPartPayment,

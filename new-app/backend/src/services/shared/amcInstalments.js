@@ -30,6 +30,20 @@
 
 const PLAN_MODES = Object.freeze(['each', 'every2', 'total']);
 
+/**
+ * How many PM visits a cover of this frequency has in a year.
+ *
+ * The same counts generateScheduledVisits lays out. Needed because a cover
+ * registered by hand may have an empty calendar, and a plan of "after each
+ * service" on an empty calendar would otherwise divide by nothing and
+ * throw the typed amounts away.
+ */
+function visitsForAmcType(amcType) {
+  if (amcType === 'Monthly') return 12;
+  if (amcType === 'Half-Yearly') return 2;
+  return 4; // Quarterly, and anything unrecognised
+}
+
 /** How many PM visits each payment covers. "total" covers all of them. */
 function visitsPerInstalment(mode) {
   if (mode === 'each') return 1;
@@ -159,6 +173,7 @@ function readPlan(input, { visitCount, total } = {}) {
 
 module.exports = {
   PLAN_MODES,
+  visitsForAmcType,
   hasPerInstalmentAmounts,
   amountForInstalment,
   visitsPerInstalment,

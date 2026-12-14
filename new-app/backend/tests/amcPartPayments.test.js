@@ -178,3 +178,84 @@ test('the AMC letter is there whether or not anything has been paid', async () =
   const after = await amcDocuments.getLetterLink('co1', 'c1', auth(), s);
   assert.equal(after.letterToken, unpaid.letterToken, 'paying in full changes nothing about it');
 });
+
+/* ----------------------------------------------------------------- *
+ * Setting the plan on an AMC that already exists
+ * ----------------------------------------------------------------- */
+
+const withVisits = (n) => ({
+  scheduledVisits: Array.from({ length: n }, (_, i) => ({ month: `2026-0${i + 1}`, completedDate: null })),
+});
+
+const pendingFor = async (s, id) =>
+  (await s.paymentRepo.listByContract('co1', id)).sort((a, b) => a.amcInstalmentIndex - b.amcInstalmentIndex);
+
+test('an old AMC can be told when its money is collected', async () => {
+  // Owner, 14 Dec 2026, looking at an existing cover: "also need option
+  // that is this payment on every service or 2 service."
+  const s = store({ contracts: [amc(withVisits(4))] });
+  const c = await contractService.setAmcPaymentPlan('c1', { mode: 'each', instalmentAmounts: [12000] }, auth(), s);
+  assert.equal(c.amcPaymentPlan.mode, 'each');
+  assert.deepEqual(c.amcPaymentPlan.instalmentAmounts, [12000]);
+});
+
+test('the two amounts of a 2-service plan are kept apart here too', async () => {
+  const s = store({ contracts: [amc(withVisits(4))] });
+  const c = await contractService.setAmcPaymentPlan(
+    'c1', { mode: 'every2', instalmentAmounts: [30000, 18000] }, auth(), s
+  );
+  assert.deepEqual(c.amcPaymentPlan.instalmentAmounts, [30000, 18000]);
+});
+
+test('the plan looks forward: visits already done are not billed again', async () => {
+  const s = store({
+    contracts: [amc({
+      scheduledVisits: [
+        { month: '2026-01', completedDate: new Date('2026-01-20') },
+        { month: '2026-04', completedDate: new Date('2026-04-20') },
+        { month: '2026-07', completedDate: null },
+        { month: '2026-10', completedDate: null },
+      ],
+    })],
+  });
+  await contractService.setAmcPaymentPlan('c1', { mode: 'each', instalmentAmounts: [12000] }, auth(), s);
+  assert.equal((await pendingFor(s, 'c1')).length, 0, 'no invoices appear out of nowhere');
+
+  // The next visit completed does raise one.
+  await contractService.setVisitCompletedDate('c1', 2, new Date(), auth(), s, { siteIndex: 0 });
+  const rows = await pendingFor(s, 'c1');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 12000);
+  assert.equal(rows[0].amcInstalmentIndex, 2, 'the third payment, not the first');
+  assert.match(rows[0].remark, /3 of 4 — after service 3/);
+});
+
+test('"the whole amount" is raised to Finance at once, and only once', async () => {
+  const s = store({ contracts: [amc(withVisits(4))] });
+  await contractService.setAmcPaymentPlan('c1', { mode: 'total', instalmentAmounts: [48000] }, auth(), s);
+  let rows = await pendingFor(s, 'c1');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amount, 48000);
+  assert.equal(rows[0].status, 'Pending');
+  assert.ok(rows[0].raisedToFinance);
+
+  // Saving the plan again must not bill the client twice.
+  await contractService.setAmcPaymentPlan('c1', { mode: 'total', instalmentAmounts: [48000] }, auth(), s);
+  rows = await pendingFor(s, 'c1');
+  assert.equal(rows.length, 1);
+});
+
+test('only the people who may record AMC money may set the plan', async () => {
+  const s = store({ contracts: [amc(withVisits(4))] });
+  await assert.rejects(
+    () => contractService.setAmcPaymentPlan('c1', { mode: 'each' }, auth({ role: 'engineer' }), s),
+    (e) => e.status === 403
+  );
+});
+
+test('a plan sent with nothing in it is the whole amount, split from the AMC', async () => {
+  const s = store({ contracts: [amc(withVisits(4))] });
+  const c = await contractService.setAmcPaymentPlan('c1', {}, auth(), s);
+  assert.equal(c.amcPaymentPlan.mode, 'total');
+  assert.deepEqual(c.amcPaymentPlan.instalmentAmounts, [48000]);
+});
