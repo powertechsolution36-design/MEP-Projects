@@ -18,10 +18,10 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
  * PWA FACT (index.html:2094): nineteen columns, in this order —
  *   SO No · Project · Div · Site Type · Cap. · Customer · Stage · Start ·
  *   Engineer(s) · Checklist · Timeline · Target End · Delay · Next Action ·
- *   Next Action Date · Received · Pending · Material Pending Return · Status
- * The Completed page drops Delay, Next Action, its date and Material
- * Pending Return (owner, 12 Dec 2026) — the first three are about work
- * still to be done, and the last is now a fact on the project's own page.
+ *   Next Action Date · Received · Pending · Status
+ * The Completed page drops Delay, Next Action and its date (owner,
+ * 12 Dec 2026) — they are about work still to be done. Material Pending
+ * Return is off BOTH halves (14 Dec) and lives on the project's own page.
  * The derived ones (checklist progress, timeline readiness, target end,
  * overdue count, next action, payments, pending returnable material) are
  * computed server-side by projectService.buildProjectListRow — the same
@@ -29,8 +29,8 @@ import SortSelect, { sortRows, useSort, modesFor } from '../../components/SortSe
  * panel and the exported file can never disagree. `?view=full` asks for them.
  *
  * PWA FACT (index.html:2100): a project with at least one overdue checklist
- * point tints its whole row; the Delay, Next Action Date, Pending and
- * Material Pending Return cells turn red on their own conditions.
+ * point tints its whole row; the Delay, Next Action Date and Pending cells
+ * turn red on their own conditions.
  *
  * PWA FACT (index.html:2092): no "+ New Project" button — a project exists
  * only because a Sales Order cascade created it. Preserved exactly.
@@ -184,7 +184,7 @@ export default function ProjectList({ finished = false }) {
         <div className="table-wrap">
           {/* Owner request (12 Dec 2026): the money and the status stay
               put while the rest of this wide table scrolls under them. */}
-          <table className={`data-table pin-right ${finished ? 'pin-3' : 'pin-4'}`}>
+          <table className="data-table pin-right">
             <thead>
               <tr>
                 <th>SO No</th>
@@ -209,12 +209,12 @@ export default function ProjectList({ finished = false }) {
                 {!finished && <th>Next Action Date</th>}
                 <th>Received</th>
                 <th>Pending</th>
-                {/* Owner request (12 Dec 2026): "remove this from here and
-                    put it inside project." On a finished job it reads a dash
-                    on every row; it is now a fact on the project's own page,
-                    beside the rest of them. The register in hand keeps it --
-                    that is where material still out is worth chasing. */}
-                {!finished && <th>Material Pending Return</th>}
+                {/* Owner request (12 Dec 2026), for the Completed page and
+                    then (14 Dec) for this one too: "remove material pending
+                    return from also here." It read a dash on nearly every
+                    row in both halves. It is a fact on the project's own
+                    page now, with the challan panel under it saying which
+                    lines they are. */}
                 <th>Status</th>
               </tr>
             </thead>
@@ -224,7 +224,6 @@ export default function ProjectList({ finished = false }) {
               }).map((p) => {
                 const overdue = p.overduePoints || 0;
                 const pay = p.payment;
-                const pendingReturn = p.materialPendingReturn || 0;
                 return (
                   <tr
                     key={p.id}
@@ -262,9 +261,7 @@ export default function ProjectList({ finished = false }) {
                     <td className={pay && pay.pending > 0 ? 'due' : undefined}>
                       {pay ? (pay.pending > 0 ? money(pay.pending) : '✔ Clear') : '-'}
                     </td>
-                    {!finished && (
-                      <td className={pendingReturn > 0 ? 'due' : undefined}>{pendingReturn > 0 ? pendingReturn : '-'}</td>
-                    )}
+
                     <td><span className={`status-badge ${statusClass(p.status)}`}>{p.status}</span></td>
                   </tr>
                 );

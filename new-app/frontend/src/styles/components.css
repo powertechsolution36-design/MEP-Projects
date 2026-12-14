@@ -184,20 +184,13 @@
    lifts and the table scrolls as one again.
    ---------------------------------------------------------------- */
 @media (min-width: 1100px) {
-  /* How many columns are held is written on the table -- .pin-4 or
-     .pin-3 -- because the Completed register has one money column fewer
-     than the register in hand, and a rule that just said "the last four"
-     would quietly hold a date on one of them. */
-  .data-table.pin-right.pin-4 th:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-4 td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 th:nth-last-child(-n + 3),
-  .data-table.pin-right.pin-3 td:nth-last-child(-n + 3) {
+  .data-table.pin-right th:nth-last-child(-n + 3),
+  .data-table.pin-right td:nth-last-child(-n + 3) {
     position: sticky;
     background: var(--surface);
     z-index: calc(var(--z-sticky) - 1);
   }
-  .data-table.pin-right.pin-4 th:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 th:nth-last-child(-n + 3) {
+  .data-table.pin-right th:nth-last-child(-n + 3) {
     background: var(--surface-header);
     /* Above the pinned body cells it scrolls over, and above the cells to
        its left that scroll under it. */
@@ -212,51 +205,31 @@
   .data-table.pin-right th:nth-last-child(1), .data-table.pin-right td:nth-last-child(1) {
     right: 0; width: 120px; min-width: 120px; max-width: 120px;
   }
-  .data-table.pin-right.pin-4 th:nth-last-child(2), .data-table.pin-right.pin-4 td:nth-last-child(2) {
-    right: 120px; width: 190px; min-width: 190px; max-width: 190px;
-  }
-  .data-table.pin-right.pin-4 th:nth-last-child(3), .data-table.pin-right.pin-4 td:nth-last-child(3) {
-    right: 310px; width: 130px; min-width: 130px; max-width: 130px;
-  }
-  .data-table.pin-right.pin-4 th:nth-last-child(4), .data-table.pin-right.pin-4 td:nth-last-child(4) {
-    right: 440px; width: 130px; min-width: 130px; max-width: 130px;
-  }
-  .data-table.pin-right.pin-3 th:nth-last-child(2), .data-table.pin-right.pin-3 td:nth-last-child(2) {
+  .data-table.pin-right th:nth-last-child(2), .data-table.pin-right td:nth-last-child(2) {
     right: 120px; width: 130px; min-width: 130px; max-width: 130px;
   }
-  .data-table.pin-right.pin-3 th:nth-last-child(3), .data-table.pin-right.pin-3 td:nth-last-child(3) {
+  .data-table.pin-right th:nth-last-child(3), .data-table.pin-right td:nth-last-child(3) {
     right: 250px; width: 130px; min-width: 130px; max-width: 130px;
   }
 
   /* The edge of the held block, so it reads as pinned rather than as a
      column that happens to be there. */
-  .data-table.pin-right.pin-4 th:nth-last-child(4),
-  .data-table.pin-right.pin-4 td:nth-last-child(4),
-  .data-table.pin-right.pin-3 th:nth-last-child(3),
-  .data-table.pin-right.pin-3 td:nth-last-child(3) {
+  .data-table.pin-right th:nth-last-child(3),
+  .data-table.pin-right td:nth-last-child(3) {
     box-shadow: inset 1px 0 0 var(--border), -6px 0 8px -8px rgba(16, 24, 40, .25);
   }
 
   /* A sticky cell carries its own background, so the row tints have to
      be repeated on it or the held block stays white under the hover. */
-  .data-table.pin-right.pin-4 tbody tr:hover > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tbody tr:hover > td:nth-last-child(-n + 3) { background: var(--surface-hover); }
-  .data-table.pin-right.pin-4 tr.clickable-row:hover > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-4 tr.click:hover > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.clickable-row:hover > td:nth-last-child(-n + 3),
-  .data-table.pin-right.pin-3 tr.click:hover > td:nth-last-child(-n + 3) { background: var(--accent-50); }
-  .data-table.pin-right.pin-4 tr.row-bad  > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-bad  > td:nth-last-child(-n + 3) { background: var(--bad-50); }
-  .data-table.pin-right.pin-4 tr.row-warn > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-warn > td:nth-last-child(-n + 3) { background: var(--warn-50); }
-  .data-table.pin-right.pin-4 tr.row-ok   > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-ok   > td:nth-last-child(-n + 3) { background: var(--ok-50); }
-  .data-table.pin-right.pin-4 tr.row-bad:hover  > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-bad:hover  > td:nth-last-child(-n + 3) { background: var(--bad-100); }
-  .data-table.pin-right.pin-4 tr.row-warn:hover > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-warn:hover > td:nth-last-child(-n + 3) { background: var(--warn-100); }
-  .data-table.pin-right.pin-4 tr.row-ok:hover   > td:nth-last-child(-n + 4),
-  .data-table.pin-right.pin-3 tr.row-ok:hover   > td:nth-last-child(-n + 3) { background: var(--ok-100); }
+  .data-table.pin-right tbody tr:hover > td:nth-last-child(-n + 3) { background: var(--surface-hover); }
+  .data-table.pin-right tr.clickable-row:hover > td:nth-last-child(-n + 3),
+  .data-table.pin-right tr.click:hover > td:nth-last-child(-n + 3) { background: var(--accent-50); }
+  .data-table.pin-right tr.row-bad  > td:nth-last-child(-n + 3) { background: var(--bad-50); }
+  .data-table.pin-right tr.row-warn > td:nth-last-child(-n + 3) { background: var(--warn-50); }
+  .data-table.pin-right tr.row-ok   > td:nth-last-child(-n + 3) { background: var(--ok-50); }
+  .data-table.pin-right tr.row-bad:hover  > td:nth-last-child(-n + 3) { background: var(--bad-100); }
+  .data-table.pin-right tr.row-warn:hover > td:nth-last-child(-n + 3) { background: var(--warn-100); }
+  .data-table.pin-right tr.row-ok:hover   > td:nth-last-child(-n + 3) { background: var(--ok-100); }
 }
 
 .data-table {
