@@ -191,14 +191,129 @@ test('presets: Solar is one flat table with the source GST per item (5% / 18%)',
   assert.ok(items.slice(2).every((i) => i.gstPercent === 18));
 });
 
-test('presets: no preset carries a price — a rate is always entered for the job in hand', () => {
+/*
+ * Owner request, 14 Dec 2026: "if I select Split AC offer or VRF Offer,
+ * ducted or solar I want the items supply and install rates pre filled ...
+ * accessories items rate are fixed and are not going to change."
+ *
+ * This test used to assert the opposite -- that no preset carried a price.
+ * That was the right rule while a preset was wording only; now the rates
+ * are part of what a preset IS, so the test pins the numbers instead. They
+ * are money that goes into a customer document, so every one is written
+ * out here: if a rate moves in the source workbook and not here, or here
+ * and not in the preset, this fails rather than quietly quoting the wrong
+ * price.
+ *
+ * Source: C:\Quotation — AC Offer - Split.xlsx (rows 72-80),
+ * AC Offer - Ducted.xlsx (76-101), AC Offer - VRF.xlsx (83-107),
+ * Solar Offer 5kw.xlsx sheet "40KW" (72-85).
+ */
+const RATES = {
+  split: [
+    ['Copper pipe Indoor to Outdoor with Insulation', 850, 150],
+    ['Communication cable Indoor to outdoor', 135, 25],
+    ['Drain pipe with required size', 130, 25],
+    ["Outdoor 'L' Type MS Stand", 900, 150],
+    ['Drain Pump', 5800, 2900],
+  ],
+  ducted: [
+    ['Machine Installation', 0, 14250],
+    ['Copper Pipe', 1000, 150],
+    ['Supporting materials', 1250, 1000],
+    ['Lifting & Shifting', 0, 19000],
+    ['Communication Cable', 135, 35],
+    ['Gas Work', 0, 21000],
+    ['Drain Piping', 110, 35],
+    ['Ducting 24G', 700, 250],
+    ['Ducting 22G', 750, 250],
+    ['Canvas Connection', 2800, 250],
+    ['Duct Insulation - Thermal', 520, 220],
+    ['Duct Insulation - Acoustic', 520, 220],
+    ['Duct Grill Supply', 3870, 750],
+    ['Duct Grill Return', 3870, 750],
+    ['Duct Jet Nozzle', 4690, 750],
+  ],
+  vrf: [
+    ['Ref Joint', 4500, 550],
+    ['T Joint', 5500, 250],
+    ['Stand', 8500, 1500],
+    ['Communication Cable', 165, 35],
+    ['Copper Pipe', 2000, 250],
+    ['Gas Work', 12900, 9300],
+    ['Lifting & Shifting', 0, 21000],
+    ['Drain Piping', 150, 35],
+    ['Ducting 24G', 850, 250],
+    ['Ducting 22G', 950, 250],
+    ['Canvas Connection', 3500, 250],
+    ['Duct Insulation - Thermal', 650, 250],
+    /* The VRF sheet has no line for these three. They stay 0 rather than
+       borrowing the Ducted sheet's rate for a different offer. */
+    ['Duct Insulation - Acoustic', 0, 0],
+    ['Duct Grill Supply', 6500, 750],
+    ['Duct Grill Return', 0, 0],
+    ['Duct Jet Nozzle', 0, 0],
+  ],
+};
+
+const SOLAR_SUPPLY = [
+  ['Deye 5kW ongrid Inverter', 30240],
+  ['Mono Crystalline - 550 Wp', 16500],
+  ['MC4 Connector', 44],
+  ['Secure - Generation Net Meter', 2000],
+  ['Siechem - 4Sq.MM. PV Cable - Red', 72.2],
+  ['Siechem - 4Sq.MM. PV Cable - Black', 72.2],
+  ['DCDB', 4300],
+  ['ACDB', 4000],
+  ['MS Structure', 3900],
+  ['Chemical Earthing', 800],
+  ['Lightning Arrester', 1200],
+  ['10 Sq. MM. - 4 Core - Aluminum Armoured Cable - Polycab', 308],
+  ['Installation and Accessories', 35000],
+  ['Net Meter application', 10000],
+];
+
+test('presets: the accessory rates are the workbooks\' own, to the rupee', () => {
+  for (const [code, rows] of Object.entries(RATES)) {
+    const p = getPreset(code);
+    const got = priced(p.accessoriesItems);
+    assert.equal(got.length, rows.length, `${code}: row count`);
+    rows.forEach(([startsWith, supply, install], i) => {
+      assert.ok(got[i].description.startsWith(startsWith),
+        `${code} row ${i + 1}: expected "${startsWith}…", got "${got[i].description.slice(0, 40)}…"`);
+      assert.equal(got[i].supplyRate, supply, `${code} row ${i + 1} (${startsWith}): supply rate`);
+      assert.equal(got[i].installationRate, install, `${code} row ${i + 1} (${startsWith}): installation rate`);
+    });
+  }
+});
+
+test('presets: solar is quoted supply-only, at the workbook\'s rates', () => {
+  const got = priced(getPreset('solar').equipmentItems);
+  assert.equal(got.length, SOLAR_SUPPLY.length);
+  SOLAR_SUPPLY.forEach(([description, supply], i) => {
+    assert.equal(got[i].description, description);
+    assert.equal(got[i].supplyRate, supply, `solar: ${description}`);
+    assert.equal(got[i].installationRate, 0, `solar: ${description} is supply-only`);
+  });
+  assert.equal(priced(getPreset('solar').accessoriesItems).length, 0, 'solar has no accessories');
+});
+
+test('presets: a QUANTITY is never carried — a rate is what a metre costs, a quantity is what this site needs', () => {
   for (const code of PRESET_CODES) {
     const p = getPreset(code);
     for (const row of [...p.equipmentItems, ...p.accessoriesItems]) {
       if (row.rowType === 'heading' || row.rowType === 'spec') continue;
-      assert.equal(row.supplyRate, 0, `${code}: "${row.description}" must not carry a supply rate`);
-      assert.equal(row.installationRate, 0, `${code}: "${row.description}" must not carry an installation rate`);
       assert.equal(row.qty, 0, `${code}: "${row.description}" must not carry a quantity`);
+    }
+  }
+});
+
+test('presets: the AC equipment tables stay unpriced — a machine is priced per job', () => {
+  /* Solar is the exception above: its panels and inverter are a catalogue.
+     An AC unit's price depends on the make, the tonnage and the day. */
+  for (const code of ['split', 'ducted', 'vrf']) {
+    for (const row of priced(getPreset(code).equipmentItems)) {
+      assert.equal(row.supplyRate, 0, `${code}: "${row.description.slice(0, 40)}" must not carry a supply rate`);
+      assert.equal(row.installationRate, 0, `${code}: "${row.description.slice(0, 40)}" must not carry an installation rate`);
     }
   }
 });
@@ -358,7 +473,14 @@ test('presets over HTTP: a new quotation never inherits prices from an earlier o
     // The preset is unchanged, so the next quotation starts at zero again.
     const again = await (await fetch(`${h.base}/api/quotation-templates/presets`, { headers: H })).json();
     const split2 = again.presets.find((p) => p.code === 'split');
-    assert.ok(split2.accessoriesItems.every((i) => i.supplyRate === 0 && i.qty === 0));
+    /* The preset is read-only: pricing a quotation off it must not write
+       back. Its rates are still the workbook's own and its quantities are
+       still zero. */
+    assert.ok(split2.accessoriesItems.every((i) => i.qty === 0));
+    assert.deepEqual(
+      split2.accessoriesItems.map((i) => [i.supplyRate, i.installationRate]),
+      [[850, 150], [135, 25], [130, 25], [900, 150], [5800, 2900]]
+    );
 
     // And the item-name library remembers the wording without a price.
     const lib = await (await fetch(`${h.base}/api/item-names/list?division=HVAC`, { headers: H })).json();

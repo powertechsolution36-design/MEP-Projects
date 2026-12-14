@@ -39,10 +39,13 @@
  * NOT carried over, on purpose:
  *   · the workbooks' cost/margin columns J, K and L — those sit outside every
  *     print area and are internal working, not customer content;
- *   · the sample prices and quantities — a preset defines WHAT is quoted, a
- *     quotation defines what it costs. Every rate here is 0 and every qty is
- *     0 or 1, so a price is always entered for the job in hand and is never
- *     inherited from a sample or from another quotation;
+ *   · the sample QUANTITIES — they are one job's, and every qty here is 0 or
+ *     1 so a quotation is always counted for the site in hand.
+ *     The RATES are carried, since 14 Dec 2026: "I want the items supply and
+ *     install rates pre filled ... accessories items rate are fixed and are
+ *     not going to change." A rate the sheet does not give stays 0, and
+ *     every rate stays editable on the quotation, so a job that is priced
+ *     differently still can be;
  *   · Solar's second worksheet ("Sheet1"), which is sizing and payback
  *     working with no print area.
  *
@@ -56,12 +59,30 @@
 /** A text-only row: no number, no price. */
 const heading = (description) => ({ rowType: 'heading', description });
 const spec = (description) => ({ rowType: 'spec', description });
-/** A priced row. Rates stay 0 — see the note on pricing above. */
-const item = (description, unit = 'Nos') => ({ rowType: 'item', description, unit, qty: 0, supplyRate: 0, installationRate: 0 });
+/**
+ * A priced row.
+ *
+ * Owner request (14 Dec 2026): "if I select Split AC offer or VRF Offer,
+ * ducted or solar I want the items supply and install rates pre filled ...
+ * accessories items rate are fixed and are not going to change."
+ *
+ * So a preset now carries RATES as well as wording, taken from the
+ * company's own workbooks in C:\Quotation. A rate left out stays 0, which
+ * is the old behaviour and still the right one for anything priced per
+ * job. The quantity is never carried: a rate is what a metre of copper
+ * costs, a quantity is what this site needs.
+ */
+const item = (description, unit = 'Nos', supplyRate = 0, installationRate = 0) => ({
+  rowType: 'item', description, unit, qty: 0, supplyRate, installationRate,
+});
 /** A priced row under a heading, carrying no number of its own. */
-const sub = (description, unit = 'Nos') => ({ rowType: 'sub', description, unit, qty: 0, supplyRate: 0, installationRate: 0 });
+const sub = (description, unit = 'Nos', supplyRate = 0, installationRate = 0) => ({
+  rowType: 'sub', description, unit, qty: 0, supplyRate, installationRate,
+});
 /** A Solar row, which carries its own GST% (the flat per-item-GST table). */
-const solarItem = (description, unit, gstPercent) => ({ rowType: 'item', description, unit, qty: 0, supplyRate: 0, installationRate: 0, gstPercent });
+const solarItem = (description, unit, gstPercent, supplyRate = 0) => ({
+  rowType: 'item', description, unit, qty: 0, supplyRate, installationRate: 0, gstPercent,
+});
 
 /**
  * `section` says what the percentage is OF — 'Equipment' (the sheets' high
@@ -205,12 +226,13 @@ const PRESETS = [
     equipmentItems: [
       item('2 TR Samsung Inverter Smart Ai Split AC', 'Nos'),
     ],
+    /* Rates from AC Offer - Split.xlsx, rows 72-80. */
     accessoriesItems: [
-      item('Copper pipe Indoor to Outdoor with Insulation', 'Rmt'),
-      item('Communication cable Indoor to outdoor', 'Rmt'),
-      item('Drain pipe with required size', 'Rmt'),
-      item("Outdoor 'L' Type MS Stand", 'Rmt'),
-      item('Drain Pump', 'Nos'),
+      item('Copper pipe Indoor to Outdoor with Insulation', 'Rmt', 850, 150),
+      item('Communication cable Indoor to outdoor', 'Rmt', 135, 25),
+      item('Drain pipe with required size', 'Rmt', 130, 25),
+      item("Outdoor 'L' Type MS Stand", 'Rmt', 900, 150),
+      item('Drain Pump', 'Nos', 5800, 2900),
     ],
   },
 
@@ -234,22 +256,25 @@ const PRESETS = [
     equipmentItems: [
       item('17 TR Ductable Split Air Conditioner (Make: Blue Star): Supply and delivery at site of 17 TR air-cooled ceiling-suspended ductable split AC unit operating on R-410A refrigerant and 415V, 3-Phase, 50 Hz power supply, comprising a ceiling-suspended Indoor Unit (IDU) with DX copper cooling coil, DIDW centrifugal blower, washable air filter, and wired LCD room controller, paired with a weatherproof Outdoor Condensing Unit (ODU) housing hermetically sealed scroll compressors, copper-tube aluminum-fin condenser coil, propeller fans, and standard safety controls.', 'Nos'),
     ],
+    /* Rates from AC Offer - Ducted.xlsx, rows 76-101. Machine installation,
+       lifting and the gas work are labour only, so their supply rate is 0 --
+       that is the sheet, not a gap. */
     accessoriesItems: [
-      item('Machine Installation - Installation Testing Commissioning Indoor & Outdoor units', 'Nos'),
-      item(COPPER_PIPE, 'Rmt'),
-      item('Supporting materials (for Hang Indoor unit with fabricated support on shade channel and Outdoor units on fabricated table top stand also)', 'Nos'),
-      item(LIFTING_SHIFTING, 'Lot'),
-      item(COMMUNICATION_CABLE, 'Rmt'),
-      item(GAS_WORK, 'Lot'),
-      item(DRAIN_PIPING, 'Rmt'),
-      item(DUCTING_24G, 'Sq.m'),
-      sub(DUCTING_22G, 'Sq.m'),
-      sub(CANVAS_CONNECTION, 'Nos'),
-      item(THERMAL_INSULATION, 'Sq.m'),
-      sub(ACOUSTIC_INSULATION, 'Sq.m'),
-      item(GRILL_SUPPLY, 'Sq.m'),
-      item(GRILL_RETURN, 'Sq.m'),
-      item(JET_NOZZLE, 'Nos'),
+      item('Machine Installation - Installation Testing Commissioning Indoor & Outdoor units', 'Nos', 0, 14250),
+      item(COPPER_PIPE, 'Rmt', 1000, 150),
+      item('Supporting materials (for Hang Indoor unit with fabricated support on shade channel and Outdoor units on fabricated table top stand also)', 'Nos', 1250, 1000),
+      item(LIFTING_SHIFTING, 'Lot', 0, 19000),
+      item(COMMUNICATION_CABLE, 'Rmt', 135, 35),
+      item(GAS_WORK, 'Lot', 0, 21000),
+      item(DRAIN_PIPING, 'Rmt', 110, 35),
+      item(DUCTING_24G, 'Sq.m', 700, 250),
+      sub(DUCTING_22G, 'Sq.m', 750, 250),
+      sub(CANVAS_CONNECTION, 'Nos', 2800, 250),
+      item(THERMAL_INSULATION, 'Sq.m', 520, 220),
+      sub(ACOUSTIC_INSULATION, 'Sq.m', 520, 220),
+      item(GRILL_SUPPLY, 'Sq.m', 3870, 750),
+      item(GRILL_RETURN, 'Sq.m', 3870, 750),
+      item(JET_NOZZLE, 'Nos', 4690, 750),
     ],
   },
 
@@ -285,20 +310,24 @@ const PRESETS = [
       sub('4 TR 4-way Cassette units', 'Nos'),
     ],
     accessoriesItems: [
-      item('Ref Joint - Supply, Installation of Copper Refnet Joints for the VRV/ VRF Indoor Units as per the site layout requirements and as per the manufacturers design standard requirements.', 'Nos'),
-      item('T Joint - Supply, Installation, Testing & Commissioning of Copper Refnet T Joints for joining two outdoor unit', 'Nos'),
-      item("Stand - Supply, Installation of VRV/ VRF Outdoor Units Stands fabricated out of Mild Steel (MS) 'C' Channel Section of suitable size complete with minimum 300mm long legs made of the same 'C' channel with 8mm thick MS Plate at the bottom of the legs.", 'Nos'),
-      item(COMMUNICATION_CABLE, 'Rmt'),
-      item(COPPER_PIPE, 'Rmt'),
-      item(GAS_WORK, 'Lot'),
-      item(LIFTING_SHIFTING, 'Lot'),
-      item(DRAIN_PIPING, 'Rmt'),
-      item(DUCTING_24G, 'Sq.m'),
-      sub(DUCTING_22G, 'Sq.m'),
-      sub(CANVAS_CONNECTION, 'Nos'),
-      item(THERMAL_INSULATION, 'Sq.m'),
+      /* Rates from AC Offer - VRF.xlsx, rows 83-107. */
+      item('Ref Joint - Supply, Installation of Copper Refnet Joints for the VRV/ VRF Indoor Units as per the site layout requirements and as per the manufacturers design standard requirements.', 'Nos', 4500, 550),
+      item('T Joint - Supply, Installation, Testing & Commissioning of Copper Refnet T Joints for joining two outdoor unit', 'Nos', 5500, 250),
+      item("Stand - Supply, Installation of VRV/ VRF Outdoor Units Stands fabricated out of Mild Steel (MS) 'C' Channel Section of suitable size complete with minimum 300mm long legs made of the same 'C' channel with 8mm thick MS Plate at the bottom of the legs.", 'Nos', 8500, 1500),
+      item(COMMUNICATION_CABLE, 'Rmt', 165, 35),
+      item(COPPER_PIPE, 'Rmt', 2000, 250),
+      item(GAS_WORK, 'Lot', 12900, 9300),
+      item(LIFTING_SHIFTING, 'Lot', 0, 21000),
+      item(DRAIN_PIPING, 'Rmt', 150, 35),
+      item(DUCTING_24G, 'Sq.m', 850, 250),
+      sub(DUCTING_22G, 'Sq.m', 950, 250),
+      sub(CANVAS_CONNECTION, 'Nos', 3500, 250),
+      item(THERMAL_INSULATION, 'Sq.m', 650, 250),
+      /* The VRF sheet has no acoustic-insulation, return-grille or
+         jet-nozzle line, so these three stay 0 rather than borrowing the
+         Ducted sheet's rate for a different offer. */
       sub(ACOUSTIC_INSULATION, 'Sq.m'),
-      item(GRILL_SUPPLY, 'Sq.m'),
+      item(GRILL_SUPPLY, 'Sq.m', 6500, 750),
       item(GRILL_RETURN, 'Sq.m'),
       item(JET_NOZZLE, 'Nos'),
     ],
@@ -343,21 +372,23 @@ const PRESETS = [
       term(3, 10, 'on complete installation'),
     ],
     equipmentItems: [
+      /* Rates from Solar Offer 5kw.xlsx, sheet "40KW", rows 72-85. Solar is
+         quoted supply-only, so there is no installation rate to carry. */
       heading('SOLAR EQUIPMENT'),
-      solarItem('Deye 5kW ongrid Inverter', 'Nos', 5),
-      solarItem('Mono Crystalline - 550 Wp', 'Nos', 5),
-      solarItem('MC4 Connector', 'Nos', 18),
-      solarItem('Secure - Generation Net Meter', 'Nos', 18),
-      solarItem('Siechem - 4Sq.MM. PV Cable - Red', 'Mtr', 18),
-      solarItem('Siechem - 4Sq.MM. PV Cable - Black', 'Mtr', 18),
-      solarItem('DCDB', 'Nos', 18),
-      solarItem('ACDB', 'Nos', 18),
-      solarItem('MS Structure', 'Nos', 18),
-      solarItem('Chemical Earthing', 'Nos', 18),
-      solarItem('Lightning Arrester', 'Nos', 18),
-      solarItem('10 Sq. MM. - 4 Core - Aluminum Armoured Cable - Polycab', 'Mtr', 18),
-      solarItem('Installation and Accessories', 'Nos', 18),
-      solarItem('Net Meter application', 'Nos', 18),
+      solarItem('Deye 5kW ongrid Inverter', 'Nos', 5, 30240),
+      solarItem('Mono Crystalline - 550 Wp', 'Nos', 5, 16500),
+      solarItem('MC4 Connector', 'Nos', 18, 44),
+      solarItem('Secure - Generation Net Meter', 'Nos', 18, 2000),
+      solarItem('Siechem - 4Sq.MM. PV Cable - Red', 'Mtr', 18, 72.2),
+      solarItem('Siechem - 4Sq.MM. PV Cable - Black', 'Mtr', 18, 72.2),
+      solarItem('DCDB', 'Nos', 18, 4300),
+      solarItem('ACDB', 'Nos', 18, 4000),
+      solarItem('MS Structure', 'Nos', 18, 3900),
+      solarItem('Chemical Earthing', 'Nos', 18, 800),
+      solarItem('Lightning Arrester', 'Nos', 18, 1200),
+      solarItem('10 Sq. MM. - 4 Core - Aluminum Armoured Cable - Polycab', 'Mtr', 18, 308),
+      solarItem('Installation and Accessories', 'Nos', 18, 35000),
+      solarItem('Net Meter application', 'Nos', 18, 10000),
     ],
     accessoriesItems: [],
   },
