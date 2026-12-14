@@ -63,6 +63,9 @@ export default function ProjectList({ finished = false }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
+  /* Owner request (14 Dec 2026): "under search bar add 3 filter one for
+     HVAC, Solar and MEP." The same chips the Clients register carries. */
+  const [div, setDiv] = useState('');
   /* How many rows are on the OTHER page, so the link can say so. */
   const [otherCount, setOtherCount] = useState(0);
 
@@ -121,6 +124,11 @@ export default function ProjectList({ finished = false }) {
   const divisionLabel = PM_DIVISION[user?.role];
   const today = todayKey();
 
+  /* The rows this screen shows: the half (in hand / finished) the server
+     already gave us, narrowed to one division when a chip is on. */
+  const shown = div ? projects.filter((p) => p.division === div) : projects;
+  const countIn = (d) => projects.filter((p) => p.division === d).length;
+
   // PWA FACT (index.html:2100): the Stage badge greens on the project's
   // STATUS being Completed, not on the stage name.
   function stageClass(p) {
@@ -160,24 +168,57 @@ export default function ProjectList({ finished = false }) {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <span className="search-count">{projects.length} of {total}</span>
+        <span className="search-count">{shown.length} of {total}</span>
         {search && <button className="btn sec sm" onClick={() => setSearch('')}>✕ Clear</button>}
       </div>
+
+      {/* Owner request (14 Dec 2026): "under search bar add 3 filter one
+          for HVAC, Solar and MEP." A Manager's login is already confined
+          to their own division, so there is nothing for them to narrow --
+          three chips that cannot change the list would only be in the
+          way. */}
+      {!divisionLabel && (
+        <div className="sc-chips" role="group" aria-label="Narrow the list to one division">
+          <button
+            type="button"
+            className={`sc-chip${div === '' ? ' is-on' : ''}`}
+            aria-pressed={div === ''}
+            onClick={() => setDiv('')}
+          >
+            All divisions <span className="sc-chip-n">{projects.length}</span>
+          </button>
+          {['HVAC', 'Solar', 'MEP'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={`sc-chip${div === d ? ' is-on' : ''}`}
+              aria-pressed={div === d}
+              onClick={() => setDiv(div === d ? '' : d)}
+            >
+              {d} <span className="sc-chip-n">{countIn(d)}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
         <p className="muted">Loading projects...</p>
-      ) : projects.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">🏗️</div>
           <div className="empty-state-title">
-            {finished ? 'Nothing finished yet.' : 'No projects found.'}
+            {div
+              ? `No ${div} ${finished ? 'finished projects' : 'projects'}.`
+              : (finished ? 'Nothing finished yet.' : 'No projects found.')}
           </div>
           <p className="muted">
-            {finished
-              ? 'A project arrives here once its last stage is marked Completed. A warranty is opened for it at the same time.'
-              : 'A project is created automatically when Sales converts a Sales Order.'}
+            {div
+              ? 'Try another division, or All divisions.'
+              : finished
+                ? 'A project arrives here once its last stage is marked Completed. A warranty is opened for it at the same time.'
+                : 'A project is created automatically when Sales converts a Sales Order.'}
           </p>
         </div>
       ) : (
@@ -219,7 +260,7 @@ export default function ProjectList({ finished = false }) {
               </tr>
             </thead>
             <tbody>
-              {sortRows(projects, sort, {
+              {sortRows(shown, sort, {
                 name: (p) => p.name, date: (p) => p.createdAt, division: (p) => p.division,
               }).map((p) => {
                 const overdue = p.overduePoints || 0;
