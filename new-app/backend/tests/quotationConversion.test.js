@@ -263,9 +263,9 @@ test('quotation → sales order — with no ChecklistTemplate at all, falls back
   const result = await service.convertQuotationToSalesOrder('qt1', {}, auth(), store);
   // Blank template name (PWA FACT: `chkName:cl?cl.name:""` — the legacy
   // fallback is not a named ChecklistTemplate), but a NON-empty checklist
-  // taken from the legacy HVAC_CHK list (13 points).
+  // taken from the legacy HVAC_CHK list (15 points since 14 Dec 2026).
   assert.equal(result.project.checklistTemplateName, '');
-  assert.equal(result.project.checklist.length, 13);
+  assert.equal(result.project.checklist.length, 15);
   assert.equal(result.project.checklist[0].text, 'Site takeover with all details and requirements from Sales Team');
   assert.equal(result.project.checklist[0].signResponsibility, 'SALES');
   assert.equal(result.project.checklist[0].done, false);

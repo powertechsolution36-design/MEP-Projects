@@ -190,7 +190,7 @@ test('the form is offered the points the project will actually get', async () =>
   const s = store();
   const got = await checklistTemplateService.standardPointsForDivision(auth(), 'HVAC', s);
   assert.equal(got.division, 'HVAC');
-  assert.equal(got.items.length, 13);
+  assert.equal(got.items.length, 15); // HVAC's standard list, fifteen since 14 Dec 2026
   assert.equal(got.items[0].index, 0);
   assert.equal(got.items[0].text, LEGACY_CHECKLIST_FALLBACK.HVAC[0].text);
   assert.ok(got.items.every((i) => i.signResponsibility), 'each says who signs it');
@@ -221,7 +221,7 @@ test('a division nobody asked for is refused', async () => {
 test('a Manager is offered their own division’s and no other', async () => {
   const s = store();
   const mine = await checklistTemplateService.standardPointsForDivision(auth({ role: 'hvac_pm' }), 'HVAC', s);
-  assert.equal(mine.items.length, 13);
+  assert.equal(mine.items.length, 15);
   await assert.rejects(
     () => checklistTemplateService.standardPointsForDivision(auth({ role: 'hvac_pm' }), 'Solar', s),
     (err) => err.status === 403

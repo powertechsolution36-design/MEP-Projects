@@ -27,6 +27,11 @@ const HVAC_CHK = [
   ['Copper piping done as per requirements and aesthetically perfect', 'CLIENT'],
   ['Nitrogen pressure held 650 PSI for 48 hrs, no leakage in copper piping', 'ENGINEER'],
   ['Drain piping done and water flowing by gravity', 'ENGINEER'],
+  // Owner request (14 Dec 2026): the two points between the drain piping
+  // and the copper-to-machine connection -- the machine arriving on site,
+  // then its installation -- were being done on site but not recorded.
+  ['Machine delivered on site as per requirement', 'CLIENT'],
+  ['Machine installation completed', 'ENGINEER'],
   ['Copper pipe connection to M/c done, nitrogen pressure held 650 PSI for 48 hrs, no leakage', 'ENGINEER'],
   ['Copper pipe & drain pipe finishing aesthetically done', 'CLIENT'],
   ['Electrical and communication connections done properly', 'ENGINEER'],

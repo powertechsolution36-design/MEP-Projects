@@ -59,11 +59,12 @@ test('an empty project is the one this script fills', () => {
   assert.ok(lines.every((l) => /EMPTY — this script fills it/.test(l)));
 });
 
-test('a project with the standard thirteen reads as ok and is left alone', () => {
-  const { empty, odd, lines } = describeProjects([project({ name: 'Full', checklist: pts(13) })]);
+test('a project with the standard HVAC list reads as ok and is left alone', () => {
+  // Fifteen since 14 Dec 2026, when HVAC gained the two machine points.
+  const { empty, odd, lines } = describeProjects([project({ name: 'Full', checklist: pts(15) })]);
   assert.equal(empty.length, 0);
   assert.equal(odd.length, 0);
-  assert.match(lines[0], / 13 pts  Full \[HVAC\] — ok$/);
+  assert.match(lines[0], / 15 pts  Full \[HVAC\] — ok$/);
 });
 
 test('a project with FEWER points is flagged as a template winning, not filled', () => {
@@ -74,13 +75,13 @@ test('a project with FEWER points is flagged as a template winning, not filled',
   ]);
   assert.equal(empty.length, 0, 'it is NOT filled — ticked work would be lost');
   assert.equal(odd.length, 1);
-  assert.match(lines[0], /3 points from template "Our HVAC list", not the 13 standard/);
+  assert.match(lines[0], /3 points from template "Our HVAC list", not the 15 standard/);
 });
 
-test('MEP is measured against its own eighteen, not HVAC’s thirteen', () => {
+test('MEP is measured against its own eighteen, not HVAC’s fifteen', () => {
   const { odd } = describeProjects([
     project({ name: 'MEP full', division: 'MEP', checklist: pts(18) }),
-    project({ name: 'MEP short', division: 'MEP', checklist: pts(13) }),
+    project({ name: 'MEP short', division: 'MEP', checklist: pts(15) }),
   ]);
   assert.deepEqual(odd.map((p) => p.name), ['MEP short']);
 });
@@ -116,7 +117,7 @@ test('it touches one collection and one only', () => {
 });
 
 test('the standard points it would write are the real ones', () => {
-  assert.equal(LEGACY_CHECKLIST_FALLBACK.HVAC.length, 13);
+  assert.equal(LEGACY_CHECKLIST_FALLBACK.HVAC.length, 15); // two added 14 Dec 2026
   assert.equal(LEGACY_CHECKLIST_FALLBACK.Solar.length, 13);
   assert.ok(LEGACY_CHECKLIST_FALLBACK.MEP.length > 0);
   for (const [division, points] of Object.entries(LEGACY_CHECKLIST_FALLBACK)) {
