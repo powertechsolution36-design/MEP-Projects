@@ -522,15 +522,17 @@ async function generateAmcDocument(companyId, contractId, templateType, deps) {
 const LETTER_TOKEN_RE = /^[a-f0-9]{48}$/;
 const SEND_ROLES = Object.freeze(['admin', 'service_mgr', 'finance']);
 
-function isPaid(contract) {
-  return !!(contract && contract.payment && contract.payment.status === 'Paid');
-}
-
 /**
- * The client-facing link to the AMC letter. Only once the AMC is marked
- * paid. The token is unguessable (crypto.randomBytes(24)) and is minted
- * once per paid period — renewing clears it, so last year's link stops
- * working until the new period is paid.
+ * The client-facing link to the AMC letter.
+ *
+ * Owner decision (14 Dec 2026): "the AMC letter is unlocked once AMC is
+ * added to AMC/PM list once it reaches full amount nothing will happen."
+ * So being on the list is the whole condition — the letter is no longer
+ * held back until the money is in, which was the rule from 22 Oct 2026.
+ * Part payments are recorded on the cover and change nothing here.
+ *
+ * The token is unguessable (crypto.randomBytes(24)) and is minted once per
+ * period — renewing clears it, so last year's link stops working.
  */
 async function getLetterLink(companyId, contractId, actorAuth, deps) {
   if (!SEND_ROLES.includes(actorAuth.role) && actorAuth.role !== 'super') {
@@ -538,9 +540,6 @@ async function getLetterLink(companyId, contractId, actorAuth, deps) {
   }
   const contract = await deps.contractRepo.findById(companyId, contractId);
   if (!contract) throw new ServiceError('Contract not found.', 'NOT_FOUND', 404);
-  if (!isPaid(contract)) {
-    throw new ServiceError('The AMC letter can be sent once the AMC is marked paid.', 'NOT_PAID', 400);
-  }
   if (contract.letterToken) return { letterToken: contract.letterToken };
   const updated = await deps.contractRepo.setLetterTokenIfMissing(companyId, contractId, crypto.randomBytes(24).toString('hex'));
   return { letterToken: updated.letterToken };
@@ -552,7 +551,7 @@ async function renderPublicAmcLetter(token, deps) {
     throw new ServiceError('AMC letter not found.', 'NOT_FOUND', 404);
   }
   const contract = await deps.contractRepo.findByLetterToken(token);
-  if (!contract || !isPaid(contract)) throw new ServiceError('AMC letter not found.', 'NOT_FOUND', 404);
+  if (!contract) throw new ServiceError('AMC letter not found.', 'NOT_FOUND', 404);
   const doc = await generateAmcDocument(contract.companyId, contract.id, 'amc-letter', deps);
   const company = (await deps.companyRepo.findById(contract.companyId)) || {};
   // Loaded on demand so this module never depends on the PDF library.

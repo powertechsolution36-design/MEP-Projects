@@ -317,35 +317,42 @@ test('renew AMC — same client record; the old period, its visits and payment a
 
 const amcDocuments = require('../src/services/amcDocumentService');
 
-test('AMC letter — only once paid; a real PDF behind an unguessable link; renewal retires the old link', async () => {
+/*
+ * CHANGED 14 Dec 2026, owner's decision: "the AMC letter is unlocked once
+ * AMC is added to AMC/PM list once it reaches full amount nothing will
+ * happen." The letter used to wait until the AMC was marked paid (22 Oct
+ * 2026); it no longer does. What this test holds to now is the rest of the
+ * guarantee, which did not change: who may ask for the link, that the token
+ * is unguessable, that the PDF is real, and that renewing retires the old
+ * link.
+ */
+test('AMC letter — on the list is enough; a real PDF behind an unguessable link; renewal retires the old link', async () => {
   const s = store({ contracts: [contract()] });
 
-  await assert.rejects(
-    () => amcDocuments.getLetterLink('co1', 'c1', auth(), s),
-    (e) => e.code === 'NOT_PAID'
-  );
-  await assert.rejects(
-    () => amcDocuments.getLetterLink('co1', 'c1', auth({ role: 'service_eng', userId: 'eng1' }), s),
-    (e) => e.code === 'FORBIDDEN'
-  );
-
-  await contractService.markAmcPaid('c1', { mode: 'UPI' }, auth(), s);
+  // Unpaid, and that is no longer a reason to withhold it.
   const { letterToken } = await amcDocuments.getLetterLink('co1', 'c1', auth(), s);
   assert.match(letterToken, /^[a-f0-9]{48}$/);
-  assert.equal((await amcDocuments.getLetterLink('co1', 'c1', auth(), s)).letterToken, letterToken, 'stable while paid');
+
+  await assert.rejects(
+    () => amcDocuments.getLetterLink('co1', 'c1', auth({ role: 'service_eng', userId: 'eng1' }), s),
+    (e) => e.code === 'FORBIDDEN',
+    'who may send it is unchanged'
+  );
+
+  assert.equal((await amcDocuments.getLetterLink('co1', 'c1', auth(), s)).letterToken, letterToken, 'stable');
 
   const { filename, pdf } = await amcDocuments.renderPublicAmcLetter(letterToken, s);
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdf.length > 3000);
   assert.match(filename, /^AMC-Letter-Salvation-Army\.pdf$/);
 
-  // Renewal: the new period is unpaid, so last year's link stops working.
+  // Marking it paid changes nothing about the letter now.
+  await contractService.markAmcPaid('c1', { mode: 'UPI' }, auth(), s);
+  assert.equal((await amcDocuments.getLetterLink('co1', 'c1', auth(), s)).letterToken, letterToken);
+
+  // Renewal still retires last year's link: a new period, a new letter.
   await contractService.renewContract('c1', {}, auth(), s);
   await assert.rejects(() => amcDocuments.renderPublicAmcLetter(letterToken, s), (e) => e.status === 404);
-  await assert.rejects(() => amcDocuments.getLetterLink('co1', 'c1', auth(), s), (e) => e.code === 'NOT_PAID');
-
-  // Paid again: a fresh link.
-  await contractService.markAmcPaid('c1', {}, auth(), s);
   const { letterToken: fresh } = await amcDocuments.getLetterLink('co1', 'c1', auth(), s);
   assert.notEqual(fresh, letterToken);
 
@@ -507,8 +514,10 @@ test('HTTP — client picker, history, payment, renewal, AMC letter, reports to 
     assert.equal(hist.json.stats.gasFills, 1);
     assert.equal(hist.json.calls[0].id, scId);
 
-    // AMC letter: not before paid; engineer cannot record payment
-    assert.equal((await call('GET', '/api/contracts/k1/letter-link', M)).status, 400);
+    // AMC letter: available on the list, paid or not (owner, 14 Dec 2026 —
+    // the letter used to wait for the money). An engineer still cannot
+    // record a payment.
+    assert.equal((await call('GET', '/api/contracts/k1/letter-link', M)).status, 200);
     assert.equal((await call('POST', '/api/contracts/k1/payment', E, { mode: 'UPI' })).status, 403);
     const paid = await call('POST', '/api/contracts/k1/payment', M, { mode: 'UPI', reference: 'UTR9' });
     assert.equal(paid.status, 200);

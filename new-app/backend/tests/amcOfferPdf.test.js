@@ -195,7 +195,14 @@ test('AMC document PDF over HTTP: another company’s contract is not served', a
   } finally { h.server.close(); }
 });
 
-test('AMC document PDF over HTTP: the client letter link still waits for payment', async () => {
+/*
+ * CHANGED 14 Dec 2026, owner's decision: "the AMC letter is unlocked once
+ * AMC is added to AMC/PM list once it reaches full amount nothing will
+ * happen." This test held the opposite — that the client-facing link waited
+ * until the AMC was marked paid — so it now holds the rule that replaced
+ * it: the cover is on the list, so the link is there.
+ */
+test('AMC document PDF over HTTP: the client letter link is there, paid or not', async () => {
   const h = await harness();
   try {
     const token = await h.login('mgr');
@@ -204,12 +211,12 @@ test('AMC document PDF over HTTP: the client letter link still waits for payment
       headers: { authorization: `Bearer ${token}` },
     });
     assert.equal(own.status, 200);
-    // …but the client-facing link is refused until the AMC is marked paid.
+    // …and so is the client-facing link, with the AMC unpaid.
     const link = await fetch(`${h.base}/api/contracts/amc1/letter-link`, {
       headers: { authorization: `Bearer ${token}` },
     });
-    assert.equal(link.status, 400);
+    assert.equal(link.status, 200);
     const body = await link.json();
-    assert.match(body.error || '', /paid/i);
+    assert.match(body.letterToken || '', /^[a-f0-9]{48}$/);
   } finally { h.server.close(); }
 });

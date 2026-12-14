@@ -51,6 +51,26 @@ const extraSiteSchema = new Schema(
 // Owner request (22 Oct 2026): the AMC is marked paid on the client, which
 // unlocks the AMC letter.
 const PAYMENT_MODES = ['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS'];
+/*
+ * One instalment the client has actually handed over (owner request, 14 Dec
+ * 2026: "some of the old AMC have part payment I need option to edit and
+ * add it"). An AMC is often settled in pieces, and recording only the last
+ * one -- or one lump that never happened -- loses what was really paid and
+ * when.
+ */
+const amcPartPaymentSchema = new Schema(
+  {
+    amount: { type: Number, required: true, min: 0 },
+    date: { type: Date, required: true },
+    mode: { type: String, enum: [...PAYMENT_MODES, ''], default: '' },
+    reference: { type: String, default: '' },
+    note: { type: String, default: '' },
+    recordedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    recordedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
+
 const amcPaymentSchema = new Schema(
   {
     status: { type: String, enum: ['Pending', 'Paid'], default: 'Pending' },
@@ -60,6 +80,13 @@ const amcPaymentSchema = new Schema(
     reference: { type: String, default: '' },
     recordedByUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     recordedAt: { type: Date, default: null },
+    /*
+     * The part payments, newest appended. The fields above stay exactly as
+     * they were, so every AMC already marked paid reads the same as before
+     * and nothing had to be migrated: a cover with parts is read from the
+     * parts, one without is read from the single figure above.
+     */
+    parts: { type: [amcPartPaymentSchema], default: [] },
   },
   { _id: false }
 );

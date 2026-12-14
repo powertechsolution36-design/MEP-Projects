@@ -473,8 +473,10 @@ async function getContract(contractId, actorAuth, deps) {
     throw new ServiceError('Contract not found.', 'NOT_FOUND', 404);
   }
   // Every site this AMC covers, the contract's own first (23 Nov 2026), so
-  // the screen can list them without knowing how they are stored.
-  return { ...contract, sites: sitesOf(contract) };
+  // the screen can list them without knowing how they are stored. The
+  // payment is presented the same way the history page presents it (14 Dec
+  // 2026), so a cover settled in parts reads the same wherever it is read.
+  return { ...contract, sites: sitesOf(contract), payment: paymentOf(contract) };
 }
 
 // PWA FACT (`vPM`'s `hit(c,[...])`, §14, re-verified literally): ten-field
@@ -629,9 +631,133 @@ function applyDivision(rows, actorAuth, filters) {
 const PAYMENT_ROLES = Object.freeze(['admin', 'service_mgr', 'finance']);
 const PAYMENT_MODES = Object.freeze(['Bank Transfer/NEFT', 'Cheque', 'UPI', 'Cash', 'RTGS']);
 
+/**
+ * The cover's payment as every screen should read it.
+ *
+ * Owner request (14 Dec 2026): "some of the old AMC have part payment I
+ * need option to edit and add it." A cover settled in pieces is read from
+ * its pieces -- `amountPaid` is their sum and `paidOn` the latest of them
+ * -- while one marked paid in a single go, which is every record written
+ * before this, keeps reading exactly as it did. `balance` is what is still
+ * owed, never below zero, so no screen has to work it out for itself.
+ */
 function paymentOf(contract) {
-  const p = contract && contract.payment;
-  return p && p.status ? p : { status: 'Pending', amountPaid: 0, paidOn: null, mode: '', reference: '' };
+  const p = (contract && contract.payment) || {};
+  const parts = Array.isArray(p.parts) ? p.parts : [];
+  const base = p.status
+    ? p
+    : { status: 'Pending', amountPaid: 0, paidOn: null, mode: '', reference: '' };
+  if (!parts.length) {
+    const owed = Math.max(0, (Number(contract && contract.amount) || 0) - (Number(base.amountPaid) || 0));
+    return { ...base, parts: [], amountPaid: Number(base.amountPaid) || 0, balance: owed };
+  }
+  const amountPaid = parts.reduce((n, x) => n + (Number(x.amount) || 0), 0);
+  const latest = parts.reduce((d, x) => {
+    const at = x.date ? new Date(x.date) : null;
+    return at && (!d || at > d) ? at : d;
+  }, null);
+  return {
+    ...base,
+    parts,
+    amountPaid,
+    paidOn: latest,
+    balance: Math.max(0, (Number(contract && contract.amount) || 0) - amountPaid),
+  };
+}
+
+/** A part payment as it is stored, from whatever the screen sent. */
+function readPartPayment(input, actorAuth) {
+  const src = input || {};
+  // A blank box is not a payment of nothing — it is a box nobody filled in.
+  if (src.amount === '' || src.amount === null || src.amount === undefined) {
+    throw new ServiceError('Enter the amount paid.', 'VALIDATION_ERROR', 400);
+  }
+  const amount = Number(src.amount);
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new ServiceError('Enter the amount paid.', 'VALIDATION_ERROR', 400);
+  }
+  const mode = src.mode || '';
+  if (mode && !PAYMENT_MODES.includes(mode)) {
+    throw new ServiceError(`Invalid payment mode "${mode}". Must be one of: ${PAYMENT_MODES.join(', ')}.`, 'VALIDATION_ERROR', 400);
+  }
+  const date = src.date ? new Date(src.date) : todayDate();
+  if (Number.isNaN(date.getTime())) throw new ServiceError('Invalid payment date.', 'VALIDATION_ERROR', 400);
+  return {
+    amount: Math.round(amount),
+    date,
+    mode,
+    reference: String(src.reference || '').trim().slice(0, 120),
+    note: String(src.note || '').trim().slice(0, 200),
+    recordedByUserId: (actorAuth && actorAuth.userId) || null,
+    recordedAt: new Date(),
+  };
+}
+
+/** The cover and its parts, or the errors for a cover that cannot take one. */
+async function loadForPartPayment(contractId, actorAuth, deps) {
+  assertCompanyContext(actorAuth);
+  if (!PAYMENT_ROLES.includes(actorAuth.role)) {
+    throw new ServiceError(
+      `Role "${actorAuth.role}" is not permitted to record an AMC payment (must be ${PAYMENT_ROLES.join(', ')}).`,
+      'FORBIDDEN',
+      403
+    );
+  }
+  const contract = await deps.contractRepo.findById(actorAuth.companyId, contractId);
+  if (!contract) throw new ServiceError('Contract not found.', 'NOT_FOUND', 404);
+  const payment = (contract.payment && contract.payment.status) ? { ...contract.payment } : { status: 'Pending', amountPaid: 0, paidOn: null, mode: '', reference: '' };
+  const parts = Array.isArray(payment.parts) ? [...payment.parts] : [];
+  return { contract, payment, parts };
+}
+
+/**
+ * Write the parts back, leaving the single-figure fields alone.
+ *
+ * The owner's decision of 14 Dec 2026: the AMC letter is unlocked once the
+ * cover is in the AMC / PM list, so reaching the full amount does nothing
+ * -- no status flips here, and nothing is notified. The figure the screens
+ * show is worked out by paymentOf above.
+ */
+async function writeParts(contract, payment, parts, actorAuth, deps) {
+  const updated = await deps.contractRepo.update(
+    actorAuth.companyId, contract.id, { payment: { ...payment, parts } }
+  );
+  return { ...updated, status: computeContractStatus(updated), payment: paymentOf(updated) };
+}
+
+/** Owner request (14 Dec 2026): add a part payment to an AMC. */
+async function addAmcPartPayment(contractId, input, actorAuth, deps) {
+  const { contract, payment, parts } = await loadForPartPayment(contractId, actorAuth, deps);
+  parts.push(readPartPayment(input, actorAuth));
+  return writeParts(contract, payment, parts, actorAuth, deps);
+}
+
+/** Owner request (14 Dec 2026): correct one that was entered wrongly. */
+async function editAmcPartPayment(contractId, partIndex, input, actorAuth, deps) {
+  const { contract, payment, parts } = await loadForPartPayment(contractId, actorAuth, deps);
+  const i = Number(partIndex);
+  if (!Number.isInteger(i) || i < 0 || i >= parts.length) {
+    throw new ServiceError(`There is no payment ${Number(partIndex) + 1} on this AMC.`, 'NOT_FOUND', 404);
+  }
+  // Who first recorded it, and when, is history and is kept.
+  const was = parts[i] || {};
+  parts[i] = {
+    ...readPartPayment(input, actorAuth),
+    recordedByUserId: was.recordedByUserId || (actorAuth && actorAuth.userId) || null,
+    recordedAt: was.recordedAt || new Date(),
+  };
+  return writeParts(contract, payment, parts, actorAuth, deps);
+}
+
+/** Owner request (14 Dec 2026): remove one entered by mistake. */
+async function removeAmcPartPayment(contractId, partIndex, actorAuth, deps) {
+  const { contract, payment, parts } = await loadForPartPayment(contractId, actorAuth, deps);
+  const i = Number(partIndex);
+  if (!Number.isInteger(i) || i < 0 || i >= parts.length) {
+    throw new ServiceError(`There is no payment ${Number(partIndex) + 1} on this AMC.`, 'NOT_FOUND', 404);
+  }
+  parts.splice(i, 1);
+  return writeParts(contract, payment, parts, actorAuth, deps);
 }
 
 function isoDay(d) {
@@ -1389,6 +1515,10 @@ async function deleteContract(contractId, actorAuth, deps) {
 
 module.exports = {
   tallyCallsByContract,
+  addAmcPartPayment,
+  editAmcPartPayment,
+  removeAmcPartPayment,
+  paymentOf,
   raiseInstalmentsEarned,
   completedVisitCount,
   scheduledVisitCount,

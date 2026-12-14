@@ -106,6 +106,10 @@ export default function ContractDetail() {
   const [letterToken, setLetterToken] = useState('');
 
   const [showPay, setShowPay] = useState(false);
+  // The part-payment form: which one is being corrected (null = a new one).
+  const [showPart, setShowPart] = useState(false);
+  const [editingPart, setEditingPart] = useState(null);
+  const [partForm, setPartForm] = useState({ amount: '', date: '', mode: '', reference: '', note: '' });
   const [payForm, setPayForm] = useState({ amountPaid: '', paidOn: today(), mode: 'UPI', reference: '' });
   const [showRenew, setShowRenew] = useState(false);
   const [renewForm, setRenewForm] = useState({ startDate: '', endDate: '', amount: '', amcType: 'Quarterly' });
@@ -154,6 +158,68 @@ export default function ContractDetail() {
       })
       .catch(() => {});
   }, []);
+
+  /*
+   * Part payments on the cover (owner request, 14 Dec 2026: "some of the
+   * old AMC have part payment I need option to edit and add it"). Adding
+   * and correcting both use this one form; `editingPart` says which, and
+   * null means a new one.
+   */
+  function blankPart() {
+    return { amount: '', date: new Date().toISOString().slice(0, 10), mode: '', reference: '', note: '' };
+  }
+  function openPart(index) {
+    const existing = index === null ? null : (c.payment.parts || [])[index];
+    setEditingPart(index);
+    setPartForm(existing
+      ? {
+        amount: String(existing.amount ?? ''),
+        date: existing.date ? String(existing.date).slice(0, 10) : '',
+        mode: existing.mode || '',
+        reference: existing.reference || '',
+        note: existing.note || '',
+      }
+      : blankPart());
+    setShowPart(true);
+  }
+  async function savePart(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const body = {
+        amount: partForm.amount === '' ? '' : Number(partForm.amount),
+        date: partForm.date,
+        mode: partForm.mode,
+        reference: partForm.reference,
+        note: partForm.note,
+      };
+      if (editingPart === null) await api.post(`/api/contracts/${id}/payment/parts`, body);
+      else await api.patch(`/api/contracts/${id}/payment/parts/${editingPart}`, body);
+      setShowPart(false);
+      setNotice(editingPart === null ? 'Part payment added.' : 'Part payment corrected.');
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removePart(index) {
+    const row = (c.payment.parts || [])[index] || {};
+    if (!window.confirm(`Remove the payment of ${money(row.amount)}? This cannot be undone.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/api/contracts/${id}/payment/parts/${index}`);
+      setNotice('Part payment removed.');
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function markPaid(e) {
     e.preventDefault();
@@ -340,7 +406,13 @@ export default function ContractDetail() {
           <button className="btn sm sec" onClick={openEdit}>Edit details</button>
         )}
         {PAYMENT_ROLES.includes(role) && !paid && (
-          <button className="btn sm sec" onClick={() => { setShowPay((v) => !v); setShowRenew(false); }}>Mark AMC paid</button>
+          <button className="btn sm sec" onClick={() => { setShowPay((v) => !v); setShowRenew(false); setShowPart(false); }}>Mark AMC paid</button>
+        )}
+        {/* Owner request (14 Dec 2026): the pieces a client actually paid.
+            Offered whether or not the cover was marked paid long ago — an
+            old AMC settled in instalments is exactly the case he described. */}
+        {PAYMENT_ROLES.includes(role) && (
+          <button className="btn sm sec" onClick={() => { setShowPay(false); setShowRenew(false); openPart(null); }}>Add part payment</button>
         )}
         {MANAGE_ROLES.includes(role) && (
           <button className="btn sm sec" onClick={() => { setShowRenew((v) => !v); setShowPay(false); }}>Renew AMC</button>
@@ -371,6 +443,75 @@ export default function ContractDetail() {
 
       {notice && <div className="panel" style={{ borderLeft: '4px solid #137a47' }}>{notice}</div>}
       {error && <div className="panel" style={{ borderLeft: '4px solid #d92b2b', color: '#b91c1c' }}>{error}</div>}
+
+      {/* ---- Part payments (owner request, 14 Dec 2026) ---- */}
+      {(c.payment.parts || []).length > 0 && (
+        <div className="panel">
+          <h3 style={{ marginTop: 0 }}>Payments received</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Note</th>
+                <th aria-label="Correct" /><th aria-label="Remove" />
+              </tr>
+            </thead>
+            <tbody>
+              {(c.payment.parts || []).map((r, i) => (
+                <tr key={i}>
+                  <td className="nowrap">{fmtDate(r.date)}</td>
+                  <td className="nowrap"><strong>{money(r.amount)}</strong></td>
+                  <td>{r.mode || '—'}</td>
+                  <td>{r.reference || '—'}</td>
+                  <td style={{ whiteSpace: 'normal' }}>{r.note || '—'}</td>
+                  <td><button className="btn sec sm" onClick={() => openPart(i)}>Edit</button></td>
+                  <td><button className="btn danger sm" onClick={() => removePart(i)} disabled={busy}>Remove</button></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td><strong>Received</strong></td>
+                <td className="nowrap"><strong>{money(c.payment.amountPaid)}</strong></td>
+                <td colSpan={5} className="muted">
+                  {c.payment.balance > 0
+                    ? `${money(c.payment.balance)} still to come of the ${money(c.amount)} AMC`
+                    : `The full ${money(c.amount)} is in`}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+
+      {showPart && (
+        <form className="panel" onSubmit={savePart}>
+          <h3 style={{ marginTop: 0 }}>{editingPart === null ? 'Add a part payment' : `Correct payment ${editingPart + 1}`}</h3>
+          <div className="form-grid">
+            <label className="filter-field">Amount
+              <input type="number" min={0} value={partForm.amount} onChange={(e) => setPartForm((x) => ({ ...x, amount: e.target.value }))} />
+            </label>
+            <label className="filter-field">Paid on
+              <input type="date" value={partForm.date} onChange={(e) => setPartForm((x) => ({ ...x, date: e.target.value }))} />
+            </label>
+            <label className="filter-field">Mode
+              <select value={partForm.mode} onChange={(e) => setPartForm((x) => ({ ...x, mode: e.target.value }))}>
+                <option value="">—</option>
+                {PAYMENT_MODES.map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </label>
+            <label className="filter-field">Reference (UTR / cheque no.)
+              <input value={partForm.reference} onChange={(e) => setPartForm((x) => ({ ...x, reference: e.target.value }))} />
+            </label>
+            <label className="filter-field">Note
+              <input value={partForm.note} onChange={(e) => setPartForm((x) => ({ ...x, note: e.target.value }))} />
+            </label>
+          </div>
+          <div className="detail-actions" style={{ marginTop: 8 }}>
+            <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button>
+            <button type="button" className="btn sec" onClick={() => setShowPart(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
 
       {showPay && (
         <form className="panel" onSubmit={markPaid}>
@@ -555,13 +696,15 @@ export default function ContractDetail() {
       {/* ---- AMC letter ---- */}
       <div className="panel">
         <h3>AMC letter</h3>
-        {!paid ? (
-          <p className="muted" style={{ margin: 0 }}>The AMC letter can be sent once the AMC is marked paid.</p>
-        ) : (
+        {(
           <>
+            {/* Owner decision (14 Dec 2026): the letter is unlocked once the
+                cover is on the AMC / PM list — it no longer waits for the
+                money. What has been paid is still worth saying here. */}
             <p style={{ marginTop: 0 }}>
-              Paid {money(c.payment.amountPaid)} on {fmtDate(c.payment.paidOn)}
-              {c.payment.mode ? ` by ${c.payment.mode}` : ''}{c.payment.reference ? ` (ref ${c.payment.reference})` : ''}.
+              {c.payment.amountPaid > 0
+                ? `Received ${money(c.payment.amountPaid)}${c.payment.balance > 0 ? ` of ${money(c.amount)} — ${money(c.payment.balance)} to come` : ' — paid in full'}.`
+                : 'Nothing recorded as received yet.'}
             </p>
             <div className="detail-actions" style={{ flexWrap: 'wrap' }}>
               {letterUrl

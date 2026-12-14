@@ -144,6 +144,37 @@ function createContractRouter(deps) {
     })
   );
 
+  /*
+   * Owner request (14 Dec 2026): "some of the old AMC have part payment I
+   * need option to edit and add it." The parts live on the cover itself —
+   * his decision — so they are added, corrected and removed here.
+   */
+  router.post(
+    '/:id/payment/parts',
+    handle(async (req, res) => {
+      const contract = await service.addAmcPartPayment(req.params.id, req.body, req.auth, deps);
+      res.status(201).json({ contract });
+    })
+  );
+
+  router.patch(
+    '/:id/payment/parts/:partIndex',
+    handle(async (req, res) => {
+      const contract = await service.editAmcPartPayment(
+        req.params.id, req.params.partIndex, req.body, req.auth, deps
+      );
+      res.json({ contract });
+    })
+  );
+
+  router.delete(
+    '/:id/payment/parts/:partIndex',
+    handle(async (req, res) => {
+      const contract = await service.removeAmcPartPayment(req.params.id, req.params.partIndex, req.auth, deps);
+      res.json({ contract });
+    })
+  );
+
   router.post(
     '/:id/payment',
     handle(async (req, res) => {
