@@ -533,7 +533,14 @@ export default function ContractDetail() {
       {/* ---- Totals ---- */}
       <div className="panel">
         <h3>Service summary</h3>
+        {/* Owner request (14 Dec 2026): where every call under this cover
+            stands, by name, before the rest of the summary. */}
         <div className="stat-grid">
+          <Stat label="Calls in all" value={stats.totalCalls} sub="under this AMC" />
+          <Stat label="Registered" value={stats.registered} sub="not assigned yet" />
+          <Stat label="Assigned" value={stats.assigned} sub="with an engineer" />
+          <Stat label="Scheduled" value={stats.scheduled} sub="date given" />
+          <Stat label="Completed" value={stats.completed} sub="work finished" />
           <Stat label="Services given" value={stats.completedCalls} sub={stats.openCalls ? `${stats.openCalls} open` : 'none open'} />
           <Stat label="AMC visits done" value={`${stats.amcVisitsDone} / ${stats.amcVisitsScheduled}`} sub="all periods" />
           <Stat label="Complaints" value={stats.complaints} />

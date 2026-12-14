@@ -6,7 +6,7 @@ const { createAuthMiddleware } = require('../middleware/authMiddleware');
 const { requireCompanyContext } = require('../middleware/tenantGuard');
 const { requireRole } = require('../middleware/roleMiddleware');
 const {
-  createQuotation, updateQuotation, getQuotation, convertQuotationToSalesOrder,
+  createQuotation, updateQuotation, getQuotation, convertQuotationToSalesOrder, convertQuotationToAmc,
   listQuotations, duplicateQuotation, deleteQuotation, exportQuotationsCsv,
   getPdfLink,
   VIEW_ROLES, EDIT_ROLES, COMMERCIAL_ROLES, divisionScope, assertDivisionVisible,
@@ -29,6 +29,21 @@ function createQuotationRouter(deps) {
   router.post('/:id/convert', async (req, res) => {
     try {
       const result = await convertQuotationToSalesOrder(req.params.id, req.body, req.auth, deps);
+      return res.status(201).json(result);
+    } catch (err) {
+      return sendError(res, err, 'quotationRoutes');
+    }
+  });
+
+  /*
+   * Owner request (14 Dec 2026): an AMC enquiry's quotation, once accepted,
+   * goes straight into the AMC / PM list instead of becoming a sales order
+   * and a project. The record is created with a quarterly, one-year default
+   * and is editable on the AMC screen afterwards.
+   */
+  router.post('/:id/convert-to-amc', async (req, res) => {
+    try {
+      const result = await convertQuotationToAmc(req.params.id, req.auth, deps);
       return res.status(201).json(result);
     } catch (err) {
       return sendError(res, err, 'quotationRoutes');

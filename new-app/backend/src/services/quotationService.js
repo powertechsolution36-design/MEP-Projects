@@ -6,6 +6,7 @@ const { bulkUpsertFromLineItems } = require('./itemNameService');
 const { getEffectiveDivisions } = require('./subscriptionService');
 const { PRESET_CODES } = require('./quotationPresets');
 const cascade = require('./salesOrderCascade');
+const { generateScheduledVisits, computeOneYearWarrantyEndDate } = require('./shared/warranty');
 
 /**
  * Quotation business logic.
@@ -429,7 +430,22 @@ async function updateQuotation(companyId, quotationId, data, actorId, deps) {
 async function getQuotation(companyId, quotationId, deps) {
   const q = await deps.quotationRepo.findById(companyId, quotationId);
   if (!q) throw new ServiceError('Quotation not found.', 'NOT_FOUND', 404);
-  return q;
+  /*
+   * Whether accepting this one raises an AMC or a sales order (owner
+   * request, 14 Dec 2026). The lead decides it, and the screen cannot see
+   * the lead, so the answer is settled here — one place, so the button and
+   * the endpoint can never disagree. A quotation with no lead behind it is
+   * an ordinary quote.
+   */
+  let isAmc = false;
+  if (q.enquiryId && deps.enquiryRepo && deps.enquiryRepo.findById) {
+    try {
+      isAmc = isAmcQuotation(await deps.enquiryRepo.findById(companyId, String(q.enquiryId)));
+    } catch {
+      /* A quotation that cannot reach its lead still opens, as an ordinary one. */
+    }
+  }
+  return { ...q, isAmcQuotation: isAmc };
 }
 
 async function listQuotations(companyId, filters, deps) {
@@ -611,6 +627,175 @@ async function convertQuotationToSalesOrder(quotationId, soOverrides, actorAuth,
   });
 }
 
+/* ================= AMC QUOTATION -> AMC RECORD ================= */
+
+/**
+ * Is this quotation an AMC one?
+ *
+ * Owner decision (14 Dec 2026): the lead says so. An enquiry raised with
+ * segment "AMC" is a maintenance enquiry, and the quotation against it is a
+ * maintenance quote however it is worded. A quotation with no lead behind
+ * it, or one against a lead for installation work, is an ordinary quote and
+ * goes the sales-order way as before.
+ *
+ * Exported because the quotation screen asks the same question to decide
+ * which button to show, and the two must never disagree.
+ */
+function isAmcQuotation(enquiry) {
+  return Boolean(enquiry && enquiry.segment === 'AMC');
+}
+
+/** One calendar year less a day, the same term a warranty gets. */
+function oneYearTerm(startDate) {
+  return computeOneYearWarrantyEndDate(startDate);
+}
+
+/**
+ * Accepted AMC quotation -> a cover in the AMC / PM list.
+ *
+ * Owner request (14 Dec 2026): "this is an amc enquiry and after the quote
+ * is accepted it should directly to service in AMC/PM list."
+ *
+ * No sales order and no project are made — his decision, and the right one:
+ * there is nothing to execute and no checklist to work through. The money
+ * is tracked by the AMC's own payment, which Finance marks paid.
+ *
+ * The record is created at once rather than through a form (his decision),
+ * so the defaults have to be ones that are safe to correct afterwards:
+ * quarterly visits, starting today, for one year. Everything the quotation
+ * does know — the customer, the site, the address, the phone, the contact,
+ * the capacity, the amount — is carried over, and the whole record is
+ * editable on the AMC screen.
+ *
+ * The lead is marked Won and the quotation Accepted, exactly as the
+ * sales-order path does, so a maintenance lead reads the same as any other.
+ */
+async function convertQuotationToAmc(quotationId, actorAuth, deps) {
+  const companyId = actorAuth && actorAuth.companyId;
+  if (!companyId) throw new ServiceError('No company context for this account.', 'NO_COMPANY_CONTEXT', 403);
+  // The same people who may turn a quotation into an order may turn an AMC
+  // quotation into a cover: it is the same act, on the same document.
+  if (!CONVERT_ROLES.includes(actorAuth.role)) {
+    throw new ServiceError(
+      `Role "${actorAuth.role}" is not permitted to accept a quotation (must be ${CONVERT_ROLES.join(', ')}).`,
+      'FORBIDDEN',
+      403
+    );
+  }
+
+  const quotation = await deps.quotationRepo.findById(companyId, quotationId);
+  if (!quotation) throw new ServiceError('Quotation not found.', 'NOT_FOUND', 404);
+  if (quotation.status === 'Rejected' || quotation.status === 'Cancelled') {
+    throw new ServiceError(
+      `A ${quotation.status} quotation cannot become an AMC.`,
+      'QUOTATION_NOT_CONVERTIBLE',
+      409
+    );
+  }
+
+  const enquiryId = quotation.enquiryId ? String(quotation.enquiryId) : null;
+  const enquiry = enquiryId ? await deps.enquiryRepo.findById(companyId, enquiryId) : null;
+  if (enquiryId && !enquiry) throw new ServiceError('Enquiry not found.', 'NOT_FOUND', 404);
+  if (!isAmcQuotation(enquiry)) {
+    throw new ServiceError(
+      'This quotation is not against an AMC enquiry, so it becomes a sales order rather than an AMC.',
+      'NOT_AN_AMC_QUOTATION',
+      400
+    );
+  }
+  /*
+   * One quotation raises one cover. Unlike the warranty path, this IS
+   * guarded: the button sits on a screen anybody may press twice. It is
+   * asked BEFORE the lead's status, because a second press finds the lead
+   * already Won and "only an Open Enquiry" would be a confusing way to say
+   * "you have already done this".
+   */
+  const existing = await deps.contractRepo.listByCompany(companyId);
+  const already = (existing || []).find(
+    (c) => c.originatingQuotationId && String(c.originatingQuotationId) === String(quotationId)
+  );
+  if (already) {
+    throw new ServiceError('This quotation has already become an AMC record.', 'DUPLICATE_CONVERSION', 409);
+  }
+
+  if (enquiry.status !== 'Open') {
+    throw new ServiceError('Only an Open Enquiry can be accepted.', 'ENQUIRY_NOT_OPEN', 409);
+  }
+
+  const startDate = new Date();
+  const contacts = quotation.customerName
+    ? [{
+      name: quotation.customerName || '',
+      designation: '',
+      phone: quotation.customerPhone || '',
+      email: quotation.customerEmail || '',
+    }]
+    : [];
+
+  const draft = {
+    companyId,
+    customer: quotation.customerName || '',
+    ...(quotation.division ? { division: quotation.division } : {}),
+    phone: quotation.customerPhone || '',
+    contacts,
+    email: quotation.customerEmail || '',
+    // The site is what the quotation is headed, falling back to the firm.
+    site: quotation.subject || quotation.customerName || 'AMC',
+    address: quotation.customerAddress || '',
+    clientId: quotation.clientId || null,
+    capacity: quotation.capacity || '',
+    make: '',
+    equipmentModel: '',
+    equipmentType: '',
+    startDate,
+    endDate: oneYearTerm(startDate),
+    // Correct these on the AMC screen if the cover was sold differently.
+    amcType: 'Quarterly',
+    category: 'AMC',
+    amount: quotation.grandTotal || 0,
+    scheduledVisits: generateScheduledVisits(startDate, 'Quarterly'),
+    extraSites: [],
+    originatingProjectId: null,
+    originatingQuotationId: quotationId,
+  };
+
+  return deps.withTransaction(deps, async (txnDeps) => {
+    const { session } = txnDeps;
+
+    // The same shape of words the sales-order path writes, so a lead's
+    // history reads the same whichever way it was won.
+    const remark = `Converted to AMC: ${draft.site}`;
+    const logText = `Confirmed. AMC record created from ${quotation.quotationNumber || 'the quotation'}.`;
+
+    const wonEnquiry = await txnDeps.enquiryRepo.markWonIfOpen(
+      companyId,
+      enquiryId,
+      { remark, logEntry: { date: new Date(), text: logText } },
+      session
+    );
+    if (!wonEnquiry) {
+      // Lost the race — somebody changed the lead's status first.
+      throw new ServiceError('Only an Open Enquiry can be accepted.', 'ENQUIRY_NOT_OPEN', 409);
+    }
+
+    const contract = await txnDeps.contractRepo.create(draft, session);
+    const accepted = await txnDeps.quotationRepo.updateFields(companyId, quotationId, { status: 'Accepted' });
+
+    await txnDeps.notificationRepo.create(
+      {
+        companyId,
+        text: `AMC won: "${draft.site}" is now under maintenance cover — quarterly PM scheduled.`,
+        date: new Date(),
+        targetRoles: ['service_mgr', 'admin'],
+        readByUserIds: [],
+      },
+      session
+    );
+
+    return { quotation: accepted || quotation, enquiry: wonEnquiry, contract };
+  });
+}
+
 async function deleteQuotation(companyId, quotationId, deps) {
   const q = await deps.quotationRepo.findById(companyId, quotationId);
   if (!q) throw new ServiceError('Quotation not found.', 'NOT_FOUND', 404);
@@ -680,6 +865,8 @@ async function exportQuotationsCsv(companyId, deps) {
 
 module.exports = {
   convertQuotationToSalesOrder,
+  convertQuotationToAmc,
+  isAmcQuotation,
   TEMPLATE_FIELDS,
   VIEW_ROLES,
   EDIT_ROLES,

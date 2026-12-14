@@ -510,7 +510,46 @@ async function listContracts(actorAuth, { filters = {} } = {}, deps) {
   const rows = applyDivision(all, actorAuth, filters);
   const q = filters.q ? String(filters.q).toLowerCase() : '';
   const found = q ? rows.filter((c) => contractMatchesQuery(c, q)) : rows;
-  return withSource(found, actorAuth, deps);
+  return withCallCounts(await withSource(found, actorAuth, deps), actorAuth, deps);
+}
+
+/**
+ * How the service calls under each record stand (owner request, 14 Dec
+ * 2026: "each AMC should have their service history how many calls are
+ * registered under them how many are completed how many are assigned and
+ * how many are scheduled").
+ *
+ * One pass over the company's calls rather than a query per record, so a
+ * list of two hundred AMCs still costs one read. A call that names no
+ * contract belongs to nobody here and is not counted anywhere.
+ */
+function tallyCallsByContract(calls) {
+  const byContract = new Map();
+  for (const call of calls || []) {
+    if (!call || !call.contractId) continue;
+    const key = String(call.contractId);
+    const row = byContract.get(key) || { total: 0, Registered: 0, Assigned: 0, Scheduled: 0, Completed: 0 };
+    row.total += 1;
+    if (row[call.status] !== undefined) row[call.status] += 1;
+    byContract.set(key, row);
+  }
+  return byContract;
+}
+
+/** The zero every record starts from, so no screen has to guard for absence. */
+const noCalls = () => ({ total: 0, Registered: 0, Assigned: 0, Scheduled: 0, Completed: 0 });
+
+async function withCallCounts(rows, actorAuth, deps) {
+  if (!rows.length || !deps.serviceCallRepo || !deps.serviceCallRepo.listByCompany) {
+    return rows.map((c) => ({ ...c, calls: noCalls() }));
+  }
+  let byContract = new Map();
+  try {
+    byContract = tallyCallsByContract(await deps.serviceCallRepo.listByCompany(actorAuth.companyId));
+  } catch {
+    /* A list that cannot count the calls is still a usable list. */
+  }
+  return rows.map((c) => ({ ...c, calls: byContract.get(String(c.id || c._id)) || noCalls() }));
 }
 
 /**
@@ -535,6 +574,16 @@ async function withSource(rows, actorAuth, deps) {
   }
   return rows.map((c) => {
     if (!c.originatingProjectId) {
+      /* Won on a quotation (14 Dec 2026) — the third way a record arrives. */
+      if (c.originatingQuotationId) {
+        return {
+          ...c,
+          source: 'quotation',
+          sourceLabel: 'Won on a quotation',
+          sourceProjectId: null,
+          sourceQuotationId: String(c.originatingQuotationId),
+        };
+      }
       return { ...c, source: 'manual', sourceLabel: 'Added by hand', sourceProjectId: null };
     }
     const id = String(c.originatingProjectId);
@@ -622,6 +671,12 @@ async function getClientHistory(contractId, actorAuth, deps) {
     totalCalls: calls.length,
     completedCalls: 0,
     openCalls: 0,
+    /* The four the owner asked for by name (14 Dec 2026), each the plain
+       count of calls sitting at that status right now. */
+    registered: 0,
+    assigned: 0,
+    scheduled: 0,
+    completed: 0,
     complaints: 0,
     pmVisits: 0,
     amcVisitsScheduled: visitsScheduled,
@@ -639,6 +694,10 @@ async function getClientHistory(contractId, actorAuth, deps) {
     const parts = Array.isArray(r.partsWork) ? r.partsWork : [];
     const completed = c.status === 'Completed';
     if (completed) stats.completedCalls += 1; else stats.openCalls += 1;
+    if (c.status === 'Registered') stats.registered += 1;
+    if (c.status === 'Assigned') stats.assigned += 1;
+    if (c.status === 'Scheduled') stats.scheduled += 1;
+    if (completed) stats.completed += 1;
     if (c.type === 'PM') stats.pmVisits += 1; else stats.complaints += 1;
     if (String(c.coverage || '').endsWith('expired')) stats.afterExpiry += 1;
     if (completed) {
@@ -1213,6 +1272,7 @@ async function deleteContract(contractId, actorAuth, deps) {
 }
 
 module.exports = {
+  tallyCallsByContract,
   deleteContract,
   sitesOf,
   siteIndexFor,

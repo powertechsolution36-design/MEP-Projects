@@ -159,6 +159,15 @@ const contractSchema = new Schema(
     // The sites after the first one (23 Nov 2026) — see extraSiteSchema.
     extraSites: { type: [extraSiteSchema], default: [] },
     originatingProjectId: { type: Schema.Types.ObjectId, ref: 'Project', default: null }, // PWA FACT
+    /*
+     * The accepted AMC quotation this cover was raised from (owner request,
+     * 14 Dec 2026: an AMC enquiry, once its quote is accepted, should go
+     * "directly to service in AMC/PM list"). It says where the record came
+     * from, the way originatingProjectId does for a warranty, and it is what
+     * stops one quotation raising the same AMC twice. Null on every record
+     * registered by hand and on everything written before this.
+     */
+    originatingQuotationId: { type: Schema.Types.ObjectId, ref: 'Quotation', default: null },
     payment: { type: amcPaymentSchema, default: () => ({ status: 'Pending' }) },
     renewals: { type: [renewalSchema], default: [] },
     // Unguessable key for the client-facing AMC letter link.

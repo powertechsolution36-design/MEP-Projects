@@ -280,6 +280,29 @@ export default function QuotationDetail() {
     } catch (err) { alert(err.message); }
   }
 
+  /*
+   * Owner request (14 Dec 2026): an AMC enquiry's quotation, once accepted,
+   * goes straight into the AMC / PM list — no sales order, no project. The
+   * server decides which this is (the lead's segment) and says so on the
+   * quotation, so this screen only has to offer the right button.
+   */
+  async function handleAcceptAsAmc() {
+    if (!window.confirm(
+      'Accepted — put this client under AMC?\n\n'
+      + 'A maintenance record is created straight away with quarterly visits for one year, '
+      + 'starting today. Correct the frequency, the dates and the machine details on the AMC screen afterwards.'
+    )) return;
+    setBusy(true);
+    try {
+      const result = await api.post(`/api/quotations/${id}/convert-to-amc`, {});
+      navigate(`/contracts/${result.contract.id}`);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function statusClass(status) {
     switch (status) {
       case 'Draft': return 'status-pending';
@@ -564,9 +587,17 @@ export default function QuotationDetail() {
               where the sales order, its project and its payment milestones
               come from. The only route from a lead to an order. */}
           {canConvert && q.status !== 'Rejected' && q.status !== 'Cancelled' && (
-            <button className="btn pri sm" onClick={() => navigate(`/quotations/${q.id}/convert`)}>
-              Accepted → Create Sales Order
-            </button>
+            q.isAmcQuotation
+              ? (
+                <button className="btn pri sm" onClick={handleAcceptAsAmc} disabled={busy}>
+                  {busy ? 'Creating AMC…' : 'Accepted → Create AMC'}
+                </button>
+              )
+              : (
+                <button className="btn pri sm" onClick={() => navigate(`/quotations/${q.id}/convert`)}>
+                  Accepted → Create Sales Order
+                </button>
+              )
           )}
           {canEdit && <button className="btn pri sm" onClick={() => { setEditing(true); api.get('/api/payment-term-templates?documentType=quotation').then(d => setPayTermTemplates(d.templates || [])).catch(() => {}); }}>Edit</button>}
           {canCommercial && <button className="btn sec sm" onClick={handleDuplicate}>Duplicate</button>}

@@ -64,6 +64,31 @@ function computePmDue(c) {
 
 const FILTERS = ['All', 'Active', 'Expiring Soon', 'Expired', 'PM due'];
 
+/**
+ * The service calls under one cover, as four small numbers (owner request,
+ * 14 Dec 2026). A cover with no calls against it says so in words rather
+ * than showing four zeroes, which read as a fault.
+ */
+function CallCounts({ calls }) {
+  const c = calls || {};
+  const total = c.total || 0;
+  if (!total) return <span className="muted">No calls yet</span>;
+  const parts = [
+    ['Registered', c.Registered || 0],
+    ['Assigned', c.Assigned || 0],
+    ['Scheduled', c.Scheduled || 0],
+    ['Completed', c.Completed || 0],
+  ].filter(([, n]) => n > 0);
+  return (
+    <>
+      <strong>{total}</strong> in all
+      <div className="cell-sub">
+        {parts.map(([label, n]) => `${n} ${label.toLowerCase()}`).join(' · ')}
+      </div>
+    </>
+  );
+}
+
 export default function ContractList() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -291,6 +316,10 @@ export default function ContractList() {
                 <th>Division</th>
                 <th>Cover</th>
                 <th>Covered until</th>
+                {/* Owner request (14 Dec 2026): the service history of each
+                    cover at a glance — how many calls are registered under
+                    it, assigned, scheduled and completed. */}
+                <th>Service calls</th>
                 {/* Owner request (12 Dec 2026): "I should know from where
                     this AMC record came." A warranty a finished project
                     raised says which project; anything else says it was
@@ -305,7 +334,7 @@ export default function ContractList() {
             <tbody>
               {shown.length === 0 && (
                 <tr>
-                  <td colSpan={7 + (canRaiseEnquiry ? 1 : 0) + (canDelete ? 1 : 0) + 1} className="muted">
+                  <td colSpan={8 + (canRaiseEnquiry ? 1 : 0) + (canDelete ? 1 : 0) + 1} className="muted">
                     {contracts.length === 0
                       ? 'No AMC or Warranty clients yet.'
                       : `No clients under “${filter}”.`}
@@ -346,6 +375,9 @@ export default function ContractList() {
                       <div className="cell-sub amc-due">{pmDue} PM due</div>
                     )}
                   </td>
+                  <td className="nowrap">
+                    <CallCounts calls={c.calls} />
+                  </td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
                     {c.source === 'project' ? (
                       <>
@@ -361,6 +393,8 @@ export default function ContractList() {
                           </button>
                         )}
                       </>
+                    ) : c.source === 'quotation' ? (
+                      <span className="div-chip b-grn">Won on a quotation</span>
                     ) : (
                       <span className="muted">{c.sourceLabel || 'Added by hand'}</span>
                     )}
