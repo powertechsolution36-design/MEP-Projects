@@ -739,8 +739,14 @@ async function convertQuotationToAmc(quotationId, actorAuth, deps) {
     phone: quotation.customerPhone || '',
     contacts,
     email: quotation.customerEmail || '',
-    // The site is what the quotation is headed, falling back to the firm.
-    site: quotation.subject || quotation.customerName || 'AMC',
+    /*
+     * Owner, 14 Dec 2026: "the name we type in enquiry will be the project
+     * name." So the site is the lead's own name — "Sneh Resort" — not the
+     * quotation's subject, which is a sentence about the offer and reads
+     * badly in a Site column. The subject and the firm are only fallbacks,
+     * for a lead saved without a name.
+     */
+    site: enquiry.name || quotation.subject || quotation.customerName || 'AMC',
     address: quotation.customerAddress || '',
     clientId: quotation.clientId || null,
     capacity: quotation.capacity || '',

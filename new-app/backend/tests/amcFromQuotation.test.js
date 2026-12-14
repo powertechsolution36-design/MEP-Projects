@@ -104,7 +104,9 @@ test('accepting an AMC quotation makes the cover, with everything the quotation 
   assert.equal(contract.category, 'AMC');
   assert.equal(contract.division, 'HVAC');
   assert.equal(contract.customer, 'Sneh Resort');
-  assert.equal(contract.site, 'Comprehensive Maintenance Contract for your Air Conditioning System.');
+  // Owner, 14 Dec 2026: "the name we type in enquiry will be the project
+  // name" — not the quotation's subject, which is a sentence about the offer.
+  assert.equal(contract.site, 'Sneh Resort');
   assert.equal(contract.address, 'Lavasa Road, Pune');
   assert.equal(contract.phone, '8605394494');
   assert.equal(contract.email, 'office@sneh.example');
@@ -144,6 +146,7 @@ test('the lead is Won and the quotation Accepted, the same as any other win', as
   assert.equal(q.status, 'Accepted');
   assert.equal(enquiry.status, 'Won');
   assert.match(enquiry.followUpLog[enquiry.followUpLog.length - 1].text, /AMC record created from QTN-0010/);
+  assert.equal(enquiry.remark, 'Converted to AMC: Sneh Resort', 'the lead names the site it became');
 });
 
 test('service is told, because the visits are theirs to make', async () => {
@@ -274,4 +277,17 @@ test('the cover’s own history page counts them by name too', async () => {
   assert.equal(stats.completed, 1);
   assert.equal(stats.completedCalls, 1, 'the older figures still say what they always said');
   assert.equal(stats.openCalls, 4);
+});
+
+test('a lead saved without a name falls back to the subject, then the firm', async () => {
+  const noName = storeWith({ enquiries: [amcEnquiry({ name: '' })] });
+  const a = await service.convertQuotationToAmc('qt1', auth(), noName);
+  assert.equal(a.contract.site, 'Comprehensive Maintenance Contract for your Air Conditioning System.');
+
+  const bare = storeWith({
+    enquiries: [amcEnquiry({ name: '' })],
+    quotations: [quotation({ subject: '' })],
+  });
+  const b = await service.convertQuotationToAmc('qt1', auth(), bare);
+  assert.equal(b.contract.site, 'Sneh Resort', 'the customer name is the last resort');
 });
