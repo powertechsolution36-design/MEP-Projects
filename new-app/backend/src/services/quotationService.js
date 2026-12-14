@@ -7,6 +7,7 @@ const { getEffectiveDivisions } = require('./subscriptionService');
 const { PRESET_CODES } = require('./quotationPresets');
 const cascade = require('./salesOrderCascade');
 const { generateScheduledVisits, computeOneYearWarrantyEndDate } = require('./shared/warranty');
+const amcInstalments = require('./shared/amcInstalments');
 
 /**
  * Quotation business logic.
@@ -686,7 +687,7 @@ function oneYearTerm(startDate) {
  * The lead is marked Won and the quotation Accepted, exactly as the
  * sales-order path does, so a maintenance lead reads the same as any other.
  */
-async function convertQuotationToAmc(quotationId, actorAuth, deps) {
+async function convertQuotationToAmc(quotationId, input, actorAuth, deps) {
   const companyId = actorAuth && actorAuth.companyId;
   if (!companyId) throw new ServiceError('No company context for this account.', 'NO_COMPANY_CONTEXT', 403);
   // The same people who may turn a quotation into an order may turn an AMC
@@ -781,6 +782,17 @@ async function convertQuotationToAmc(quotationId, actorAuth, deps) {
     originatingQuotationId: quotationId,
   };
 
+  /*
+   * How the cover is paid for (owner request, 14 Dec 2026), chosen on the
+   * accept screen. Nothing sent means the whole amount, which is how an AMC
+   * is billed unless somebody says otherwise.
+   */
+  const plan = amcInstalments.readPlan(input && input.paymentPlan, {
+    visitCount: draft.scheduledVisits.length,
+    total: draft.amount,
+  });
+  draft.amcPaymentPlan = plan;
+
   return deps.withTransaction(deps, async (txnDeps) => {
     const { session } = txnDeps;
 
@@ -814,7 +826,59 @@ async function convertQuotationToAmc(quotationId, actorAuth, deps) {
       session
     );
 
-    return { quotation: accepted || quotation, enquiry: wonEnquiry, contract };
+    /*
+     * Owner request (14 Dec 2026): "even AMC payment should come under
+     * finance in pending payment." Paid in one go, the whole amount is
+     * raised the moment the cover exists, so Finance can collect in advance
+     * (his decision). The by-visit plans raise theirs as the team finishes
+     * visits — see contractService.completePmVisitForContract.
+     */
+    let payment = null;
+    if (plan.mode === 'total' && plan.instalmentAmount > 0) {
+      payment = await txnDeps.paymentRepo.create(
+        {
+          companyId,
+          projectOrReference: `${draft.site} (AMC)`,
+          personName: draft.customer,
+          phone: draft.phone,
+          amount: plan.instalmentAmount,
+          remark: amcInstalments.instalmentRemark('total', 0, 1),
+          lastCallDate: null,
+          discussionNotes: '',
+          nextCallDate: null,
+          status: 'Pending',
+          salesOrderId: null,
+          milestoneIndex: null,
+          contractId: contract.id,
+          amcInstalmentIndex: 0,
+          partPayments: [],
+          // Raised, not merely pending: the owner's words are "the payment
+          // will be raised to finance so they will talk to customer".
+          raisedToFinance: {
+            raisedByUserId: actorAuth.userId,
+            raisedByRole: actorAuth.role,
+            raisedDate: new Date(),
+            collectByDate: null,
+            priority: 'Normal',
+            note: 'AMC accepted',
+          },
+          receivedDate: null,
+        },
+        session
+      );
+      await txnDeps.notificationRepo.create(
+        {
+          companyId,
+          text: `AMC payment due: "${draft.site}" — ${plan.instalmentAmount} to collect.`,
+          date: new Date(),
+          targetRoles: ['finance', 'admin'],
+          readByUserIds: [],
+        },
+        session
+      );
+    }
+
+    return { quotation: accepted || quotation, enquiry: wonEnquiry, contract, payment };
   });
 }
 

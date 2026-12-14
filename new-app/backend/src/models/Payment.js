@@ -81,6 +81,15 @@ const paymentSchema = new Schema(
     // PWA `soNo` (display no.) -> NEW BACKEND DESIGN (durable ref instead of string match).
     salesOrderId: { type: Schema.Types.ObjectId, ref: 'SalesOrder', default: null },
     milestoneIndex: { type: Number, default: null }, // PWA `mi`
+    /*
+     * An AMC instalment (owner request, 14 Dec 2026), the maintenance
+     * counterpart of salesOrderId/milestoneIndex above: which cover it
+     * belongs to, and which of that cover's payments it is. Null on every
+     * other payment. The pair is what stops a visit completed twice, or a
+     * retried request, raising the same instalment twice.
+     */
+    contractId: { type: Schema.Types.ObjectId, ref: 'Contract', default: null },
+    amcInstalmentIndex: { type: Number, default: null },
     partPayments: { type: [partPaymentSchema], default: [] }, // PWA `paid[]`
     raisedToFinance: { type: raisedToFinanceSchema, default: null }, // PWA `raised{}`
     receivedDate: { type: Date, default: null }, // PWA `rcvDate`
@@ -89,6 +98,14 @@ const paymentSchema = new Schema(
 );
 
 paymentSchema.index({ companyId: 1, status: 1 });
+paymentSchema.index({ companyId: 1, contractId: 1 });
+// One Payment per AMC instalment, for the same reason and in the same shape
+// as the SalesOrder milestone index below: partial, so it keys only the rows
+// that actually belong to a cover.
+paymentSchema.index(
+  { companyId: 1, contractId: 1, amcInstalmentIndex: 1 },
+  { unique: true, partialFilterExpression: { contractId: { $type: 'objectId' } } }
+);
 // One Payment per SalesOrder milestone — but ONLY for SO-linked payments.
 // This was `sparse: true`, which does not do that: a compound sparse index
 // omits a document only when EVERY indexed field is missing, and `companyId`

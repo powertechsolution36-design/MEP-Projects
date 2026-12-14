@@ -168,6 +168,21 @@ const contractSchema = new Schema(
      * registered by hand and on everything written before this.
      */
     originatingQuotationId: { type: Schema.Types.ObjectId, ref: 'Quotation', default: null },
+    /*
+     * How this cover is paid for (owner request, 14 Dec 2026), chosen when
+     * the quotation is accepted and fixed after that:
+     *   total  — the whole amount, raised to Finance when the AMC is made;
+     *   each   — one payment as each PM visit is completed;
+     *   every2 — one payment as every second PM visit is completed.
+     * `instalmentAmount` is what one payment comes to. The accept screen
+     * fills it from the AMC amount split evenly and the person may change
+     * it, so it is stored rather than recomputed. See
+     * services/shared/amcInstalments.js for the rules.
+     */
+    amcPaymentPlan: {
+      mode: { type: String, enum: ['each', 'every2', 'total'], default: 'total' },
+      instalmentAmount: { type: Number, default: 0, min: 0 },
+    },
     payment: { type: amcPaymentSchema, default: () => ({ status: 'Pending' }) },
     renewals: { type: [renewalSchema], default: [] },
     // Unguessable key for the client-facing AMC letter link.

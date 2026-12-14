@@ -88,7 +88,7 @@ test('the quotation itself says which button to show, so the screen cannot get i
 test('an ordinary quotation is refused by the AMC route rather than quietly made into one', async () => {
   const store = storeWith({ enquiries: [amcEnquiry({ segment: 'HVAC' })] });
   await assert.rejects(
-    () => service.convertQuotationToAmc('qt1', auth(), store),
+    () => service.convertQuotationToAmc('qt1', {}, auth(), store),
     (err) => err.code === 'NOT_AN_AMC_QUOTATION'
   );
 });
@@ -99,7 +99,7 @@ test('an ordinary quotation is refused by the AMC route rather than quietly made
 
 test('accepting an AMC quotation makes the cover, with everything the quotation knew', async () => {
   const store = storeWith();
-  const { contract } = await service.convertQuotationToAmc('qt1', auth(), store);
+  const { contract } = await service.convertQuotationToAmc('qt1', {}, auth(), store);
 
   assert.equal(contract.category, 'AMC');
   assert.equal(contract.division, 'HVAC');
@@ -119,7 +119,7 @@ test('accepting an AMC quotation makes the cover, with everything the quotation 
 
 test('the defaults are quarterly, from today, for one year — the ones meant to be corrected', async () => {
   const store = storeWith();
-  const { contract } = await service.convertQuotationToAmc('qt1', auth(), store);
+  const { contract } = await service.convertQuotationToAmc('qt1', {}, auth(), store);
 
   assert.equal(contract.amcType, 'Quarterly');
   assert.equal(contract.scheduledVisits.length, 4);
@@ -133,7 +133,7 @@ test('the defaults are quarterly, from today, for one year — the ones meant to
 
 test('no sales order and no project are raised — his decision', async () => {
   const store = storeWith();
-  const result = await service.convertQuotationToAmc('qt1', auth(), store);
+  const result = await service.convertQuotationToAmc('qt1', {}, auth(), store);
   assert.equal(result.salesOrder, undefined);
   assert.equal(result.project, undefined);
   assert.equal((await store.salesOrderRepo.listByCompany('co1')).length, 0);
@@ -142,7 +142,7 @@ test('no sales order and no project are raised — his decision', async () => {
 
 test('the lead is Won and the quotation Accepted, the same as any other win', async () => {
   const store = storeWith();
-  const { quotation: q, enquiry } = await service.convertQuotationToAmc('qt1', auth(), store);
+  const { quotation: q, enquiry } = await service.convertQuotationToAmc('qt1', {}, auth(), store);
   assert.equal(q.status, 'Accepted');
   assert.equal(enquiry.status, 'Won');
   assert.match(enquiry.followUpLog[enquiry.followUpLog.length - 1].text, /AMC record created from QTN-0010/);
@@ -151,7 +151,7 @@ test('the lead is Won and the quotation Accepted, the same as any other win', as
 
 test('service is told, because the visits are theirs to make', async () => {
   const store = storeWith();
-  await service.convertQuotationToAmc('qt1', auth(), store);
+  await service.convertQuotationToAmc('qt1', {}, auth(), store);
   const notes = await store.notificationRepo.listForRole('co1', 'service_mgr', {});
   const mine = notes.filter((n) => /AMC won/.test(n.text));
   assert.equal(mine.length, 1, 'the service manager is told');
@@ -166,9 +166,9 @@ test('service is told, because the visits are theirs to make', async () => {
 
 test('one quotation raises one cover, however many times the button is pressed', async () => {
   const store = storeWith();
-  await service.convertQuotationToAmc('qt1', auth(), store);
+  await service.convertQuotationToAmc('qt1', {}, auth(), store);
   await assert.rejects(
-    () => service.convertQuotationToAmc('qt1', auth(), store),
+    () => service.convertQuotationToAmc('qt1', {}, auth(), store),
     (err) => err.code === 'DUPLICATE_CONVERSION'
   );
   assert.equal((await store.contractRepo.listByCompany('co1')).length, 1);
@@ -179,7 +179,7 @@ test('a rejected or cancelled quotation cannot be accepted', async () => {
     const store = storeWith({ quotations: [quotation({ status })] });
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
-      () => service.convertQuotationToAmc('qt1', auth(), store),
+      () => service.convertQuotationToAmc('qt1', {}, auth(), store),
       (err) => err.code === 'QUOTATION_NOT_CONVERTIBLE',
       status
     );
@@ -189,7 +189,7 @@ test('a rejected or cancelled quotation cannot be accepted', async () => {
 test('a lead that is no longer Open cannot be won twice', async () => {
   const store = storeWith({ enquiries: [amcEnquiry({ status: 'Won' })] });
   await assert.rejects(
-    () => service.convertQuotationToAmc('qt1', auth(), store),
+    () => service.convertQuotationToAmc('qt1', {}, auth(), store),
     (err) => err.code === 'ENQUIRY_NOT_OPEN'
   );
 });
@@ -197,7 +197,7 @@ test('a lead that is no longer Open cannot be won twice', async () => {
 test('a role that may not convert may not do this either', async () => {
   const store = storeWith();
   await assert.rejects(
-    () => service.convertQuotationToAmc('qt1', auth({ role: 'engineer' }), store),
+    () => service.convertQuotationToAmc('qt1', {}, auth({ role: 'engineer' }), store),
     (err) => err.status === 403
   );
   assert.equal((await store.contractRepo.listByCompany('co1')).length, 0, 'and nothing was created');
@@ -209,7 +209,7 @@ test('a role that may not convert may not do this either', async () => {
 
 test('the AMC list says the cover was won on a quotation', async () => {
   const store = storeWith();
-  await service.convertQuotationToAmc('qt1', auth(), store);
+  await service.convertQuotationToAmc('qt1', {}, auth(), store);
   const rows = await contractService.listContracts(auth({ role: 'admin' }), {}, store);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].source, 'quotation');
@@ -244,7 +244,7 @@ test('a call under no cover is counted against no cover', () => {
 
 test('every row in the AMC list carries its counts, zeroes included', async () => {
   const store = storeWith();
-  const { contract } = await service.convertQuotationToAmc('qt1', auth(), store);
+  const { contract } = await service.convertQuotationToAmc('qt1', {}, auth(), store);
   await store.serviceCallRepo.create({ companyId: 'co1', contractId: contract.id, status: 'Registered', type: 'Complaint' });
   await store.serviceCallRepo.create({ companyId: 'co1', contractId: contract.id, status: 'Assigned', type: 'Complaint' });
   await store.serviceCallRepo.create({ companyId: 'co1', contractId: contract.id, status: 'Completed', type: 'PM' });
@@ -255,14 +255,14 @@ test('every row in the AMC list carries its counts, zeroes included', async () =
 
 test('a cover with no calls reads as four zeroes rather than nothing at all', async () => {
   const store = storeWith();
-  await service.convertQuotationToAmc('qt1', auth(), store);
+  await service.convertQuotationToAmc('qt1', {}, auth(), store);
   const [row] = await contractService.listContracts(auth({ role: 'admin' }), {}, store);
   assert.deepEqual(row.calls, { total: 0, Registered: 0, Assigned: 0, Scheduled: 0, Completed: 0 });
 });
 
 test('the cover’s own history page counts them by name too', async () => {
   const store = storeWith();
-  const { contract } = await service.convertQuotationToAmc('qt1', auth(), store);
+  const { contract } = await service.convertQuotationToAmc('qt1', {}, auth(), store);
   for (const status of ['Registered', 'Assigned', 'Assigned', 'Scheduled', 'Completed']) {
     // eslint-disable-next-line no-await-in-loop
     await store.serviceCallRepo.create({
@@ -284,7 +284,7 @@ test('a lead saved without a name falls back to the customer, never to the subje
   // customer name should be project name." The subject is out of the chain.
   return (async () => {
     const noName = storeWith({ enquiries: [amcEnquiry({ name: '' })] });
-    const { contract } = await service.convertQuotationToAmc('qt1', auth(), noName);
+    const { contract } = await service.convertQuotationToAmc('qt1', {}, auth(), noName);
     assert.equal(contract.site, 'Sneh Resort', 'the customer, not the subject line');
     assert.doesNotMatch(contract.site, /Comprehensive Maintenance Contract/);
   })();

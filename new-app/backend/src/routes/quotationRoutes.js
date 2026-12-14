@@ -43,7 +43,7 @@ function createQuotationRouter(deps) {
    */
   router.post('/:id/convert-to-amc', async (req, res) => {
     try {
-      const result = await convertQuotationToAmc(req.params.id, req.auth, deps);
+      const result = await convertQuotationToAmc(req.params.id, req.body, req.auth, deps);
       return res.status(201).json(result);
     } catch (err) {
       return sendError(res, err, 'quotationRoutes');

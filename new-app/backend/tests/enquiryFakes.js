@@ -303,6 +303,13 @@ function createEnquiryFakeStore(seed = {}) {
           && p.salesOrderId != null && String(p.salesOrderId) === String(salesOrderId))
         .map((p) => cloneDeep(p));
     },
+    /** Every payment raised against one AMC's instalments (14 Dec 2026). */
+    async listByContract(companyId, contractId) {
+      return state.payments
+        .filter((p) => String(p.companyId) === String(companyId)
+          && p.contractId != null && String(p.contractId) === String(contractId))
+        .map((p) => cloneDeep(p));
+    },
     async deleteBySalesOrder(companyId, salesOrderId) {
       const before = state.payments.length;
       state.payments = state.payments.filter((p) => !(String(p.companyId) === String(companyId)

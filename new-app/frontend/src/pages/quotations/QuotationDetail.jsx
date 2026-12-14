@@ -64,6 +64,11 @@ export default function QuotationDetail() {
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  // How the AMC is to be paid for, asked when the quotation is accepted
+  // (owner request, 14 Dec 2026). The amount follows the plan chosen and
+  // can then be typed over.
+  const [showAmcModal, setShowAmcModal] = useState(false);
+  const [amcPlan, setAmcPlan] = useState({ mode: 'total', instalmentAmount: '' });
   // The customer-facing PDF link (owner decision, 22 Oct 2026). The old
   // "Print / Save as PDF" button opened a pop-up window, which the Android
   // app's web view blocks, so nothing happened at all; the PDF is now built
@@ -286,15 +291,34 @@ export default function QuotationDetail() {
    * server decides which this is (the lead's segment) and says so on the
    * quotation, so this screen only has to offer the right button.
    */
-  async function handleAcceptAsAmc() {
-    if (!window.confirm(
-      'Accepted — put this client under AMC?\n\n'
-      + 'A maintenance record is created straight away with quarterly visits for one year, '
-      + 'starting today. Correct the frequency, the dates and the machine details on the AMC screen afterwards.'
-    )) return;
+  /*
+   * The AMC is created with four quarterly visits for a year, so the plan
+   * splits across four. The server works the same figure out for itself if
+   * nothing is typed, and uses whatever IS typed if something is.
+   */
+  const AMC_VISITS = 4;
+  function instalmentsFor(mode) {
+    if (mode === 'total') return 1;
+    return mode === 'each' ? AMC_VISITS : Math.ceil(AMC_VISITS / 2);
+  }
+  function suggestedAmount(mode) {
+    const total = Number(quotation && quotation.grandTotal) || 0;
+    return String(Math.round(total / instalmentsFor(mode)));
+  }
+  function chooseAmcPlan(mode) {
+    setAmcPlan({ mode, instalmentAmount: suggestedAmount(mode) });
+  }
+
+  async function submitAmc() {
     setBusy(true);
     try {
-      const result = await api.post(`/api/quotations/${id}/convert-to-amc`, {});
+      const result = await api.post(`/api/quotations/${id}/convert-to-amc`, {
+        paymentPlan: {
+          mode: amcPlan.mode,
+          instalmentAmount: Number(amcPlan.instalmentAmount) || 0,
+        },
+      });
+      setShowAmcModal(false);
       navigate(`/contracts/${result.contract.id}`);
     } catch (err) {
       alert(err.message);
@@ -589,8 +613,12 @@ export default function QuotationDetail() {
           {canConvert && q.status !== 'Rejected' && q.status !== 'Cancelled' && (
             q.isAmcQuotation
               ? (
-                <button className="btn pri sm" onClick={handleAcceptAsAmc} disabled={busy}>
-                  {busy ? 'Creating AMC…' : 'Accepted → Create AMC'}
+                <button
+                  className="btn pri sm"
+                  onClick={() => { setAmcPlan({ mode: 'total', instalmentAmount: suggestedAmount('total') }); setShowAmcModal(true); }}
+                  disabled={busy}
+                >
+                  Accepted → Create AMC
                 </button>
               )
               : (
@@ -739,6 +767,63 @@ export default function QuotationDetail() {
         )}
         {q.notes && <div style={{ marginTop: 8 }}><strong>Notes:</strong><br/><p style={{ whiteSpace: 'pre-wrap' }}>{q.notes}</p></div>}
       </div>
+
+      {/* How the AMC is paid for (owner request, 14 Dec 2026). Asked once,
+          here, because it decides when Finance is told to collect. */}
+      {showAmcModal && (
+        <div className="modal-overlay" onClick={() => !busy && setShowAmcModal(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <h3>Accepted — put this client under AMC</h3>
+            <p className="muted" style={{ marginTop: 0 }}>
+              A maintenance record is created with quarterly visits for one year, starting
+              today. Correct the frequency, the dates and the machine details on the AMC
+              screen afterwards.
+            </p>
+
+            <h4>When is the payment collected?</h4>
+            {[
+              ['total', 'The whole amount now', 'Raised to Finance straight away, as one payment.'],
+              ['each', 'After each service', `One payment after every PM visit — ${AMC_VISITS} in the year.`],
+              ['every2', 'After every 2 services', `One payment after every second PM visit — ${Math.ceil(AMC_VISITS / 2)} in the year.`],
+            ].map(([mode, label, help]) => (
+              <label key={mode} className="amc-plan" style={{ display: 'block', marginBottom: 8, cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name="amcPlan"
+                  checked={amcPlan.mode === mode}
+                  onChange={() => chooseAmcPlan(mode)}
+                  style={{ marginRight: 8 }}
+                />
+                <strong>{label}</strong>
+                <div className="cell-sub" style={{ marginLeft: 24 }}>{help}</div>
+              </label>
+            ))}
+
+            <div className="filter-field">
+              <label>
+                {amcPlan.mode === 'total' ? 'Amount to collect' : 'Amount of each payment'}
+              </label>
+              <input
+                type="number"
+                value={amcPlan.instalmentAmount}
+                onChange={e => setAmcPlan(p => ({ ...p, instalmentAmount: e.target.value }))}
+              />
+              <div className="cell-sub">
+                {amcPlan.mode === 'total'
+                  ? 'The quoted total. Change it if the client agreed something else.'
+                  : `${instalmentsFor(amcPlan.mode)} payments of this, raised as the visits are completed.`}
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button className="btn sec sm" onClick={() => setShowAmcModal(false)} disabled={busy}>Cancel</button>
+              <button className="btn pri sm" onClick={submitAmc} disabled={busy}>
+                {busy ? 'Creating AMC…' : 'Create AMC'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 'use strict';
 
 const { ServiceError } = require('../errors');
+const amcInstalments = require('./shared/amcInstalments');
 const { buildContacts, primaryPhone } = require('./shared/contacts');
 const { DIVISIONS } = require('../models/shared/enums');
 const { ROLE_DIVISION_MAP } = require('../auth/roleDivision');
@@ -1039,9 +1040,115 @@ async function completePmVisitForContract(contractId, actorAuth, deps, { assigne
   const due = computePmDueBySite(contract).filter((d) => d.siteIndex === si);
   if (!due.length) return contract; // PWA FACT: `if(due.length) c.svcs[due[0]].done=today()` -- a no-op when nothing is due.
 
-  return deps.contractRepo.setVisitCompleted(
+  const updated = await deps.contractRepo.setVisitCompleted(
     actorAuth.companyId, contractId, due[0].visitIndex, todayDate(), deps.session, si
   );
+
+  // The visit is done, so the money it earned goes to Finance (14 Dec 2026).
+  await raiseInstalmentsEarned(updated || contract, actorAuth, deps);
+  return updated;
+}
+
+/** Completed PM visits across every site of the cover's current period. */
+function completedVisitCount(contract) {
+  return sitesOf(contract).reduce(
+    (n, site) => n + (site.scheduledVisits || []).filter((v) => v.completedDate).length,
+    0
+  );
+}
+
+/** Scheduled PM visits across every site of the cover's current period. */
+function scheduledVisitCount(contract) {
+  return sitesOf(contract).reduce((n, site) => n + (site.scheduledVisits || []).length, 0);
+}
+
+/**
+ * Raise to Finance whatever the completed visits have now earned.
+ *
+ * Owner request (14 Dec 2026): "if the AMC payment is after each Service
+ * after every PM visit completed by the team the payment will automatically
+ * go to Finance or if the payment is after 2 service then after 2 AMC PM
+ * visit completed the payment will be raised to finance so they will talk
+ * to customer and ask for payment."
+ *
+ * What is already there decides what is written: the instalments owed are
+ * counted from the completed visits, the ones already raised are counted
+ * from the payments, and only the difference is created. So a visit ticked
+ * off twice, a retried request, or a date corrected on the calendar cannot
+ * raise the same instalment twice, and a cover whose plan is "total" — or
+ * which has none, like every warranty — is left alone entirely.
+ *
+ * A failure here must not undo the visit: the engineer did the work, and
+ * the record of it is worth more than the invoice, which the office can
+ * raise by hand. So it is caught and reported, not thrown.
+ */
+async function raiseInstalmentsEarned(contract, actorAuth, deps) {
+  const plan = contract && contract.amcPaymentPlan;
+  if (!plan || (plan.mode !== 'each' && plan.mode !== 'every2')) return [];
+  if (!deps.paymentRepo || !deps.paymentRepo.listByContract) return [];
+
+  const visits = scheduledVisitCount(contract);
+  const owed = amcInstalments.instalmentsDueAfter(plan.mode, completedVisitCount(contract), visits);
+  if (owed <= 0) return [];
+
+  const count = amcInstalments.instalmentCount(plan.mode, visits);
+  const raised = [];
+  try {
+    const existing = await deps.paymentRepo.listByContract(actorAuth.companyId, contract.id);
+    const taken = new Set(existing.map((p) => Number(p.amcInstalmentIndex)));
+    for (let i = 0; i < owed; i += 1) {
+      if (taken.has(i)) continue;
+      const payment = await deps.paymentRepo.create( // eslint-disable-line no-await-in-loop
+        {
+          companyId: actorAuth.companyId,
+          projectOrReference: `${contract.site} (AMC)`,
+          personName: contract.customer || '',
+          phone: contract.phone || '',
+          amount: Number(plan.instalmentAmount) || 0,
+          remark: amcInstalments.instalmentRemark(plan.mode, i, count),
+          lastCallDate: null,
+          discussionNotes: '',
+          nextCallDate: null,
+          status: 'Pending',
+          salesOrderId: null,
+          milestoneIndex: null,
+          contractId: contract.id,
+          amcInstalmentIndex: i,
+          partPayments: [],
+          /* Raised, not merely pending — Finance is to chase it. Nobody
+             asked for it: the work earned it, exactly as a signed-off
+             checklist point releases a sales-order milestone. */
+          raisedToFinance: {
+            raisedByUserId: actorAuth.userId,
+            raisedByRole: actorAuth.role,
+            raisedDate: todayDate(),
+            collectByDate: null,
+            priority: 'Normal',
+            note: 'PM visit completed',
+          },
+          receivedDate: null,
+        },
+        deps.session
+      );
+      raised.push(payment);
+      if (deps.notificationRepo && deps.notificationRepo.create) {
+        await deps.notificationRepo.create( // eslint-disable-line no-await-in-loop
+          {
+            companyId: actorAuth.companyId,
+            text: `AMC payment due: "${contract.site}" — ${amcInstalments.instalmentRemark(plan.mode, i, count)}.`,
+            date: todayDate(),
+            targetRoles: ['finance', 'admin'],
+            readByUserIds: [],
+          },
+          deps.session
+        );
+      }
+    }
+  } catch (err) {
+    // The visit stands. Finance can raise it by hand if this failed.
+    console.error('[contractService] AMC instalment not raised:', err && err.message ? err.message : err);
+  }
+  return raised;
 }
 
 /**
@@ -1202,7 +1309,16 @@ async function setVisitCompletedDate(contractId, visitIndex, completedDate, acto
     if (Number.isNaN(d.getTime())) throw new ServiceError('Completed date is not a date.', 'VALIDATION_ERROR', 400);
     value = d;
   }
-  return deps.contractRepo.setVisitCompleted(actorAuth.companyId, contractId, i, value, undefined, si);
+  const updated = await deps.contractRepo.setVisitCompleted(actorAuth.companyId, contractId, i, value, undefined, si);
+
+  /*
+   * A visit ticked off here earns its instalment exactly as one completed
+   * through a service call does (14 Dec 2026). Clearing a date never takes
+   * a payment back: the office would have to cancel it deliberately, which
+   * is right — Finance may already have rung the client about it.
+   */
+  if (value) await raiseInstalmentsEarned(updated || contract, actorAuth, deps);
+  return updated;
 }
 
 /**
@@ -1273,6 +1389,9 @@ async function deleteContract(contractId, actorAuth, deps) {
 
 module.exports = {
   tallyCallsByContract,
+  raiseInstalmentsEarned,
+  completedVisitCount,
+  scheduledVisitCount,
   deleteContract,
   sitesOf,
   siteIndexFor,

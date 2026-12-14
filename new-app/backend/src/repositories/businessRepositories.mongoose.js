@@ -367,6 +367,11 @@ const paymentRepo = {
     const docs = await Payment.find(query).lean();
     return docs.map(toPlainPayment);
   },
+  /** Every payment raised against one AMC's instalments (14 Dec 2026). */
+  async listByContract(companyId, contractId) {
+    const docs = await Payment.find({ companyId, contractId }).lean();
+    return docs.map(toPlainPayment);
+  },
   /** Every payment raised from one sales order's milestones. */
   async listBySalesOrder(companyId, salesOrderId) {
     const docs = await Payment.find({ companyId, salesOrderId }).lean();
