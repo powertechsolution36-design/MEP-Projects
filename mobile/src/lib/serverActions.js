@@ -85,7 +85,6 @@ export const SERVER_ACTIONS = [
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/photos',        screen: 'ProjectsScreen',   does: 'Photograph a checklist point' },
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/approve',       screen: 'ProjectsScreen',   does: 'Approve a checklist point' },
   { method: 'POST',   path: '/api/projects/:id/checklist/:i/pm-sign',       screen: 'ProjectsScreen',   does: 'Counter-sign a point as PM' },
-  { method: 'PATCH',  path: '/api/projects/:id/checklist/:i/milestone-link', screen: 'ProjectsScreen',  does: 'Link a point to a payment milestone' },
   { method: 'POST',   path: '/api/projects/:id/engineers',                  screen: 'ProjectsScreen',   does: 'Assign the engineers' },
   { method: 'PATCH',  path: '/api/projects/:id/manager',                    screen: 'ProjectsScreen',   does: 'Assign the manager' },
   { method: 'PATCH',  path: '/api/projects/:id/name',                       screen: 'ProjectsScreen',   does: 'Rename the project' },
@@ -200,6 +199,11 @@ export const NOT_ON_THE_PHONE = [
      still exists; nothing on the website calls it, so nothing here does
      either. */
   { path: '/api/projects/:id/stage', why: 'The website has no Change Stage control; the checklist advances the stage by itself.' },
+  /* Taken off the phone on the owner's say-so: it asked for a milestone
+     NUMBER typed from memory, while the phone's Sales Order screen cannot
+     show the milestones or set the link when the order is raised. The
+     website sets it where the milestones are in front of you. */
+  { path: '/api/projects/:id/checklist/:i/milestone-link', why: 'The link is set on the website, where the milestones are visible.' },
 
   /* The AMC money, added on the website on 14 Dec 2026 and deliberately
      left there for now. Accepting a quotation as an AMC, setting how the

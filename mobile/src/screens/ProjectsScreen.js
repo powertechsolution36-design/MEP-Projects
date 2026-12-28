@@ -500,7 +500,9 @@ function PointForm({ project, index, point, busy, err, send, onClose }) {
      ticking, a remark and photos belong to the PM or an assigned engineer
      while the project is not in service; approving belongs to whoever
      carries that point's sign-off; the counter-signature is the PM's; and
-     the wording, the dates and the milestone link are the PM's alone. */
+     and the wording and the dates are the PM's alone. The milestone
+     link is not offered here at all -- see the note beside Save the
+     point. */
   const isPM = role === 'admin' || PM_DIV[role] === project.division;
   const isEng = (project.assignedEngineerIds || [])
     .some((e) => String(e) === String((user && user.id) || ''));
@@ -524,10 +526,6 @@ function PointForm({ project, index, point, busy, err, send, onClose }) {
   const [sign, setSign] = useState(point.signResponsibility || 'ENGINEER');
   const [target, setTarget] = useState(point.targetDate ? String(point.targetDate).slice(0, 10) : '');
   const [completed, setCompleted] = useState(point.completedDate ? String(point.completedDate).slice(0, 10) : '');
-  const [milestone, setMilestone] = useState(
-    point.releasesMilestoneIndex === null || point.releasesMilestoneIndex === undefined
-      ? '' : String(point.releasesMilestoneIndex)
-  );
 
   /* A client's point is signed on the phone by the client: the name and the
      drawn signature are both required, exactly as on the website. */
@@ -641,15 +639,16 @@ function PointForm({ project, index, point, busy, err, send, onClose }) {
           <Text style={styles.heading}>THE POINT ITSELF</Text>
           <Field label="Wording" value={text} onChange={setText} multiline />
           <Select label="Who signs it" value={sign} onChange={setSign} options={SIGN.map((x) => ({ key: x, label: x }))} />
-          <Field label="Releases payment milestone (number, blank for none)" value={milestone}
-            onChange={setMilestone} keyboard="numeric" />
+          {/* The milestone link is set on the website. It was offered here
+              too, asking for a milestone NUMBER typed from memory, while
+              the phone's own Sales Order screen cannot show the milestones
+              or set the link when the order is raised -- so the one place
+              it could be got right is the website, and this was the one
+              place it could quietly be got wrong. */}
           <Button label={busy === 'edit' ? 'Saving…' : 'Save the point'} tone="plain" disabled={!!busy}
-            onPress={() => send('edit', async () => {
-              await api.patch(base, { text: text.trim(), signResponsibility: sign });
-              await api.patch(`${base}/milestone-link`, {
-                milestoneIndex: milestone.trim() === '' ? null : Number(milestone),
-              });
-            }, 'Could not save the point.')} />
+            onPress={() => send('edit', () =>
+              api.patch(base, { text: text.trim(), signResponsibility: sign }),
+            'Could not save the point.')} />
           {!point.done ? (
             <Button label={busy === 'drop' ? 'Removing…' : 'Remove this point'} tone="plain" disabled={!!busy}
               onPress={() => confirmDelete({
