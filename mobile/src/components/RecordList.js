@@ -153,7 +153,14 @@ export function RecordList({
 }
 
 /** The bottom sheet a row opens: title, status, then blocks of rows. */
-export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, actions }) {
+/*
+ * `topActions` sit above the record itself (owner request, 14 Dec 2026):
+ * on a long record -- a quotation runs to terms, exclusions and payment
+ * stages -- the few things a person opens it to DO were a whole screen of
+ * scrolling away. The rest stay at the foot, where they do not crowd the
+ * reading.
+ */
+export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, actions, topActions }) {
   /* Lifted clear of the soft keyboard -- see useSheetLift. A hook
      cannot sit after an early return, so it goes above the guard. */
   const lift = useSheetLift('88%');
@@ -180,6 +187,8 @@ export function DetailSheet({ open, onClose, title, subtitle, pills, blocks, act
               {pills.map((p, i) => <Pill key={i} label={p.label} tone={p.tone} />)}
             </View>
           ) : null}
+
+          {topActions ? <View style={styles.actions}>{topActions}</View> : null}
 
           {(blocks || []).filter(Boolean).map((b, i) => (
             <View key={i}>

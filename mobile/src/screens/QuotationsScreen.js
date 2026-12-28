@@ -175,7 +175,6 @@ function QuotationSheet({ id, seed, role, navigation, onClose, onEdit, onChanged
   const [err, setErr] = useState('');
   const [converting, setConverting] = useState(false);
   const [naming, setNaming] = useState(false);
-  const [restatus, setRestatus] = useState(false);
   const [company, setCompany] = useState(null);
   const [pdfUrl, setPdfUrl] = useState('');
 
@@ -316,10 +315,26 @@ function QuotationSheet({ id, seed, role, navigation, onClose, onEdit, onChanged
           empty: 'Nothing is listed as excluded.',
         },
       ]}
-      actions={
+      /*
+       * The three a person opens a quotation to DO (owner request, 14 Dec
+       * 2026), above the document instead of below all of it: editing it,
+       * winning it, and printing it. The rest stay at the foot.
+       */
+      topActions={
         <>
           {err ? <Banner text={err} tone="danger" /> : null}
+          {canEdit ? (
+            <Button label="Edit this quotation" tone="plain" onPress={() => onEdit(x)} disabled={!!busy} />
+          ) : null}
+          {canConvert && x.status !== 'Rejected' && x.status !== 'Cancelled' ? (
+            <Button label="Accepted → create the sales order" tone="plain" disabled={!!busy}
+              onPress={() => setConverting(true)} />
+          ) : null}
           <Button label={busy === 'pdf' ? 'Opening…' : 'Preview / print'} onPress={openPdf} disabled={!!busy} />
+        </>
+      }
+      actions={
+        <>
           {waLink ? (
             <Button
               label={companyWa ? `WhatsApp it (from ${displayNumber(companyWa)})` : 'WhatsApp it'}
@@ -327,16 +342,6 @@ function QuotationSheet({ id, seed, role, navigation, onClose, onEdit, onChanged
               disabled={!!busy}
               onPress={() => Linking.openURL(waLink)}
             />
-          ) : null}
-          {canConvert && x.status !== 'Rejected' && x.status !== 'Cancelled' ? (
-            <Button label="Accepted → create the sales order" tone="plain" disabled={!!busy}
-              onPress={() => setConverting(true)} />
-          ) : null}
-          {canEdit ? (
-            <Button label="Edit this quotation" tone="plain" onPress={() => onEdit(x)} disabled={!!busy} />
-          ) : null}
-          {canEdit ? (
-            <Button label="Change the status" tone="plain" onPress={() => setRestatus(true)} disabled={!!busy} />
           ) : null}
           {canCommercial ? (
             <Button label={busy === 'dup' ? 'Duplicating…' : 'Duplicate it'} tone="plain" disabled={!!busy}
@@ -361,10 +366,6 @@ function QuotationSheet({ id, seed, role, navigation, onClose, onEdit, onChanged
           {naming ? (
             <StartingPointForm quotation={x} onClose={() => setNaming(false)}
               onDone={() => { setNaming(false); setErr(''); }} />
-          ) : null}
-          {restatus ? (
-            <StatusForm quotation={x} onClose={() => setRestatus(false)}
-              onDone={() => { setRestatus(false); onChanged(); }} />
           ) : null}
         </>
       }
@@ -403,34 +404,6 @@ function itemBlock(heading, items) {
     }),
     empty: 'No line items on this quotation.',
   };
-}
-
-/* ------------------------------------------------------------------ */
-/* Change the status                                                   */
-/* ------------------------------------------------------------------ */
-
-function StatusForm({ quotation, onClose, onDone }) {
-  const [status, setStatus] = useState(quotation.status || 'Draft');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  return (
-    <FormSheet title="Change the status" onClose={onClose} height="60%">
-      <Text style={styles.hint}>
-        The same six the website offers. Accepted is normally set by creating
-        the sales order, not by hand.
-      </Text>
-      <Select label="Status" value={status} onChange={setStatus}
-        options={STATUSES.map((s) => ({ key: s, label: s }))} />
-      {err ? <Banner text={err} tone="danger" /> : null}
-      <Button label={busy ? 'Saving…' : 'Save the status'} disabled={busy}
-        onPress={async () => {
-          setErr(''); setBusy(true);
-          try { await api.patch(`/api/quotations/${quotation.id}`, { status }); onDone(); }
-          catch (e) { setErr((e && e.message) || 'Could not change the status.'); }
-          finally { setBusy(false); }
-        }} />
-    </FormSheet>
-  );
 }
 
 /* ------------------------------------------------------------------ */

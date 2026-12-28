@@ -200,4 +200,16 @@ export const NOT_ON_THE_PHONE = [
      still exists; nothing on the website calls it, so nothing here does
      either. */
   { path: '/api/projects/:id/stage', why: 'The website has no Change Stage control; the checklist advances the stage by itself.' },
+
+  /* The AMC money, added on the website on 14 Dec 2026 and deliberately
+     left there for now. Accepting a quotation as an AMC, setting how the
+     cover is paid for and entering the pieces a client has paid are all
+     office work done sitting down, with the quotation or the receipts in
+     front of you -- not work an engineer does on a site. The phone already
+     shows the AMC and its visits; when the owner wants these on it too,
+     they come off this list and get a screen. */
+  { path: '/api/quotations/:id/convert-to-amc', why: 'Accepting an AMC quotation is office work; the website does it.' },
+  { path: '/api/contracts/:id/payment-plan', why: 'Setting how an AMC is paid for is office work; the website does it.' },
+  { path: '/api/contracts/:id/payment/parts', why: 'Entering an AMC part payment is office work; the website does it.' },
+  { path: '/api/contracts/:id/payment/parts/:partIndex', why: 'Correcting or removing an AMC part payment is office work; the website does it.' },
 ];
