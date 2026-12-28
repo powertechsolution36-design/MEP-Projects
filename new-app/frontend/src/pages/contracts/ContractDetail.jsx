@@ -113,7 +113,7 @@ export default function ContractDetail() {
   // How the cover is to be paid for, for an AMC that never went through the
   // accept screen (owner request, 14 Dec 2026).
   const [showPlan, setShowPlan] = useState(false);
-  const [planForm, setPlanForm] = useState({ mode: 'total', instalmentAmounts: [''] });
+  const [planForm, setPlanForm] = useState({ mode: 'total', instalmentAmounts: [''], balanceAfterVisit: 2 });
   const [payForm, setPayForm] = useState({ amountPaid: '', paidOn: today(), mode: 'UPI', reference: '' });
   const [showRenew, setShowRenew] = useState(false);
   const [renewForm, setRenewForm] = useState({ startDate: '', endDate: '', amount: '', amcType: 'Quarterly' });
@@ -199,16 +199,18 @@ export default function ContractDetail() {
   }
   function planPayments(mode) {
     if (mode === 'total') return 1;
+    if (mode === 'advance') return 2; // the advance, then the balance
     const v = visitCount() || visitsForType();
     return mode === 'each' ? v : Math.ceil(v / 2);
   }
-  const planPerPayment = (mode) => mode === 'every2';
+  const planPerPayment = (mode) => mode === 'every2' || mode === 'advance';
   function choosePlan(mode) {
     const even = String(Math.round((Number(c.amount) || 0) / planPayments(mode)));
-    setPlanForm({
+    setPlanForm((x) => ({
       mode,
       instalmentAmounts: planPerPayment(mode) ? Array(planPayments(mode)).fill(even) : [even],
-    });
+      balanceAfterVisit: x.balanceAfterVisit || Math.min(2, visitsForType()),
+    }));
   }
   function openPlan() {
     const existing = c.amcPaymentPlan || {};
@@ -220,6 +222,7 @@ export default function ContractDetail() {
       instalmentAmounts: amounts.length
         ? amounts
         : (planPerPayment(mode) ? Array(planPayments(mode)).fill(even) : [even]),
+      balanceAfterVisit: existing.balanceAfterVisit || Math.min(2, visitsForType()),
     });
     setShowPlan(true);
     setShowPay(false);
@@ -234,6 +237,7 @@ export default function ContractDetail() {
       await api.put(`/api/contracts/${id}/payment-plan`, {
         mode: planForm.mode,
         instalmentAmounts: planForm.instalmentAmounts.map((v) => Number(v) || 0),
+        balanceAfterVisit: Number(planForm.balanceAfterVisit) || null,
       });
       setShowPlan(false);
       setNotice('Payment plan saved. Each completed PM visit from here on raises its payment to Finance.');
@@ -519,6 +523,8 @@ export default function ContractDetail() {
             ['total', 'The whole amount', 'One payment for the year, raised to Finance when you save this.'],
             ['each', 'After each service', `One payment after every PM visit — ${planPayments('each')} in the year.`],
             ['every2', 'After every 2 services', `One payment after every second PM visit — ${planPayments('every2')} in the year.`],
+            ['advance', 'An advance, then the balance',
+              'Money up front when the cover is agreed, and the rest after a service you choose.'],
           ].map(([mode, label, help]) => (
             <label key={mode} style={{ display: 'block', marginBottom: 8, cursor: 'pointer' }}>
               <input
@@ -535,9 +541,11 @@ export default function ContractDetail() {
           <div className="form-grid">
             {planForm.instalmentAmounts.map((value, i) => (
               <label className="filter-field" key={i}>
-                {planPerPayment(planForm.mode)
-                  ? `Payment ${i + 1} — after ${(i + 1) * 2} services`
-                  : (planForm.mode === 'total' ? 'Amount' : 'Amount of each payment')}
+                {planForm.mode === 'advance'
+                  ? (i === 0 ? 'Advance — due now' : `Balance — after service ${planForm.balanceAfterVisit}`)
+                  : planPerPayment(planForm.mode)
+                    ? `Payment ${i + 1} — after ${(i + 1) * 2} services`
+                    : (planForm.mode === 'total' ? 'Amount' : 'Amount of each payment')}
                 <input
                   type="number"
                   min={0}
@@ -551,9 +559,23 @@ export default function ContractDetail() {
               </label>
             ))}
           </div>
+          {planForm.mode === 'advance' ? (
+            <label className="filter-field">
+              Ask for the balance after which service?
+              <select
+                value={planForm.balanceAfterVisit}
+                onChange={(e) => setPlanForm((x) => ({ ...x, balanceAfterVisit: Number(e.target.value) }))}
+              >
+                {Array.from({ length: visitCount() || visitsForType() }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>{`Service ${n}`}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <p className="muted" style={{ fontSize: 13 }}>
-            This looks forward only. PM visits already completed are not billed again —
-            put whatever has already been collected in the part payments below.
+            {planForm.mode === 'advance'
+              ? `The advance goes to Finance when you save this. The balance follows once service ${planForm.balanceAfterVisit} is completed — or straight away if it already has been.`
+              : 'This looks forward only. PM visits already completed are not billed again — put whatever has already been collected in the part payments below.'}
           </p>
           <div className="detail-actions" style={{ marginTop: 8 }}>
             <button type="submit" className="btn pri" disabled={busy}>{busy ? 'Saving…' : 'Save plan'}</button>

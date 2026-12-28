@@ -327,3 +327,98 @@ test('Finance is notified, and only Finance', async () => {
   const forEngineer = await store.notificationRepo.listForRole('co1', 'engineer', {});
   assert.equal(forEngineer.filter((n) => /AMC payment due/.test(n.text)).length, 0);
 });
+
+/* ----------------------------------------------------------------- *
+ * An advance, then the balance after a service of his choosing
+ * ----------------------------------------------------------------- */
+
+/*
+ * Owner request, 17 Dec 2026: "Need options to select advance payment and
+ * after which servicing ask remaining payment."
+ */
+
+test('an advance plan is two payments, and the service is remembered', () => {
+  const got = plan.readPlan(
+    { mode: 'advance', instalmentAmounts: [100000, 75000], balanceAfterVisit: 3 },
+    { visitCount: 4, total: 175000 }
+  );
+  assert.deepEqual(got.instalmentAmounts, [100000, 75000]);
+  assert.equal(got.balanceAfterVisit, 3);
+  assert.equal(plan.instalmentCount('advance', 4), 2);
+});
+
+test('with no service named the balance falls after the second', () => {
+  const got = plan.readPlan({ mode: 'advance' }, { visitCount: 4, total: 175000 });
+  assert.equal(got.balanceAfterVisit, 2);
+  assert.deepEqual(got.instalmentAmounts, [87500, 87500], 'split evenly to start from');
+});
+
+test('the balance cannot be owed after a service the cover does not have', () => {
+  // Half-yearly is two visits; "after service 9" would never fall due.
+  assert.equal(plan.balanceAfterVisitOf({ balanceAfterVisit: 9 }, 2), 2);
+  assert.equal(plan.balanceAfterVisitOf({ balanceAfterVisit: 0 }, 4), 2, 'nor before the first');
+  assert.equal(plan.balanceAfterVisitOf({ balanceAfterVisit: 'x' }, 4), 2);
+});
+
+test('the advance is owed at once; the balance waits for its service', () => {
+  const p = { mode: 'advance', balanceAfterVisit: 3 };
+  assert.equal(plan.instalmentsDue(p, 0, 4), 1, 'the advance, before any visit');
+  assert.equal(plan.instalmentsDue(p, 2, 4), 1, 'still just the advance');
+  assert.equal(plan.instalmentsDue(p, 3, 4), 2, 'the third service releases the balance');
+  assert.equal(plan.instalmentsDue(p, 4, 4), 2, 'and no more than two, ever');
+});
+
+test('only the advance is raised up front', () => {
+  const p = { mode: 'advance' };
+  assert.equal(plan.isRaisedUpFront(p, 0), true);
+  assert.equal(plan.isRaisedUpFront(p, 1), false);
+  assert.equal(plan.isRaisedUpFront({ mode: 'total' }, 0), true);
+  assert.equal(plan.isRaisedUpFront({ mode: 'each' }, 0), false, 'every each-service payment is earned');
+});
+
+test('Finance is told which is which', () => {
+  const p = { mode: 'advance', balanceAfterVisit: 3 };
+  assert.equal(plan.instalmentRemark('advance', 0, 2, p), 'AMC payment 1 of 2 — the advance');
+  assert.equal(plan.instalmentRemark('advance', 1, 2, p), 'AMC payment 2 of 2 — the balance, after service 3');
+});
+
+test('end to end: the advance goes to Finance when the AMC is made, the balance when its service is done', async () => {
+  const store = storeWith();
+  const { contract, payment } = await quotationService.convertQuotationToAmc(
+    'qt1',
+    { paymentPlan: { mode: 'advance', instalmentAmounts: [30000, 18000], balanceAfterVisit: 3 } },
+    auth(), store
+  );
+  assert.equal(contract.amcPaymentPlan.mode, 'advance');
+  assert.equal(contract.amcPaymentPlan.balanceAfterVisit, 3);
+  assert.ok(payment, 'the advance is raised with the cover');
+  assert.equal(payment.amount, 30000);
+  assert.equal(payment.remark, 'AMC payment 1 of 2 — the advance');
+
+  await doVisit(store, contract.id, 0);
+  await doVisit(store, contract.id, 1);
+  assert.equal((await pendingFor(store, contract.id)).length, 1, 'two services in, still just the advance');
+
+  await doVisit(store, contract.id, 2);
+  const rows = await pendingFor(store, contract.id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].amount, 18000);
+  assert.equal(rows[1].remark, 'AMC payment 2 of 2 — the balance, after service 3');
+  assert.ok(rows[1].raisedToFinance, 'and Finance is told to collect it');
+
+  await doVisit(store, contract.id, 3);
+  assert.equal((await pendingFor(store, contract.id)).length, 2, 'the fourth adds nothing');
+});
+
+test('the advance is never raised twice, however the visits go', async () => {
+  const store = storeWith();
+  const { contract } = await quotationService.convertQuotationToAmc(
+    'qt1', { paymentPlan: { mode: 'advance', instalmentAmounts: [30000, 18000], balanceAfterVisit: 1 } },
+    auth(), store
+  );
+  await doVisit(store, contract.id, 0);
+  await doVisit(store, contract.id, 1);
+  const rows = await pendingFor(store, contract.id);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((r) => /the advance/.test(r.remark)).length, 1);
+});

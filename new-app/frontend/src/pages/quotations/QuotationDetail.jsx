@@ -70,7 +70,7 @@ export default function QuotationDetail() {
   const [showAmcModal, setShowAmcModal] = useState(false);
   // instalmentAmounts holds one figure for a fixed plan, and one per
   // payment for "after every 2 services" — the owner sets those two apart.
-  const [amcPlan, setAmcPlan] = useState({ mode: 'total', instalmentAmounts: [''] });
+  const [amcPlan, setAmcPlan] = useState({ mode: 'total', instalmentAmounts: [''], balanceAfterVisit: 2 });
   // The customer-facing PDF link (owner decision, 22 Oct 2026). The old
   // "Print / Save as PDF" button opened a pop-up window, which the Android
   // app's web view blocks, so nothing happened at all; the PDF is now built
@@ -301,6 +301,7 @@ export default function QuotationDetail() {
   const AMC_VISITS = 4;
   function instalmentsFor(mode) {
     if (mode === 'total') return 1;
+    if (mode === 'advance') return 2; // the advance, then the balance
     return mode === 'each' ? AMC_VISITS : Math.ceil(AMC_VISITS / 2);
   }
   function suggestedAmount(mode) {
@@ -312,13 +313,14 @@ export default function QuotationDetail() {
    * after every 2 service the they should have 2 different amount." So the
    * two-service plan gets a box per payment; the others get one.
    */
-  const perPayment = (mode) => mode === 'every2';
+  const perPayment = (mode) => mode === 'every2' || mode === 'advance';
   function chooseAmcPlan(mode) {
     const even = suggestedAmount(mode);
-    setAmcPlan({
+    setAmcPlan((p) => ({
       mode,
       instalmentAmounts: perPayment(mode) ? Array(instalmentsFor(mode)).fill(even) : [even],
-    });
+      balanceAfterVisit: p.balanceAfterVisit || 2,
+    }));
   }
   function setAmcAmount(i, value) {
     setAmcPlan(p => {
@@ -338,6 +340,7 @@ export default function QuotationDetail() {
         paymentPlan: {
           mode: amcPlan.mode,
           instalmentAmounts: amcPlan.instalmentAmounts.map(v => Number(v) || 0),
+          balanceAfterVisit: Number(amcPlan.balanceAfterVisit) || null,
         },
       });
       setShowAmcModal(false);
@@ -807,6 +810,8 @@ export default function QuotationDetail() {
               ['total', 'The whole amount now', 'Raised to Finance straight away, as one payment.'],
               ['each', 'After each service', `One payment after every PM visit — ${AMC_VISITS} in the year.`],
               ['every2', 'After every 2 services', `One payment after every second PM visit — ${Math.ceil(AMC_VISITS / 2)} in the year.`],
+              ['advance', 'An advance, then the balance',
+                'Money up front when the AMC is created, and the rest after a service you choose.'],
             ].map(([mode, label, help]) => (
               <label key={mode} className="amc-plan" style={{ display: 'block', marginBottom: 8, cursor: 'pointer' }}>
                 <input
@@ -825,10 +830,27 @@ export default function QuotationDetail() {
               <>
                 {amcPlan.instalmentAmounts.map((value, i) => (
                   <div className="filter-field" key={i}>
-                    <label>{`Payment ${i + 1} — after ${(i + 1) * 2} services`}</label>
+                    <label>
+                      {amcPlan.mode === 'advance'
+                        ? (i === 0 ? 'Advance — due now' : `Balance — after service ${amcPlan.balanceAfterVisit}`)
+                        : `Payment ${i + 1} — after ${(i + 1) * 2} services`}
+                    </label>
                     <input type="number" value={value} onChange={e => setAmcAmount(i, e.target.value)} />
                   </div>
                 ))}
+                {amcPlan.mode === 'advance' ? (
+                  <div className="filter-field">
+                    <label>Ask for the balance after which service?</label>
+                    <select
+                      value={amcPlan.balanceAfterVisit}
+                      onChange={e => setAmcPlan(p => ({ ...p, balanceAfterVisit: Number(e.target.value) }))}
+                    >
+                      {Array.from({ length: AMC_VISITS }, (_, i) => i + 1).map(n => (
+                        <option key={n} value={n}>{`Service ${n}`}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
                 <div className="cell-sub">
                   {`The two payments come to ₹${amcPlanTotal().toLocaleString('en-IN')}`}
                   {` of the ₹${(Number(quotation && quotation.grandTotal) || 0).toLocaleString('en-IN')} quoted.`}

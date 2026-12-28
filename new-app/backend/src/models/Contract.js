@@ -210,7 +210,13 @@ const contractSchema = new Schema(
      * See services/shared/amcInstalments.js for the rules.
      */
     amcPaymentPlan: {
-      mode: { type: String, enum: ['each', 'every2', 'total'], default: 'total' },
+      mode: { type: String, enum: ['each', 'every2', 'total', 'advance'], default: 'total' },
+      /*
+       * "advance" only (owner request, 17 Dec 2026): which PM visit
+       * releases the balance. The advance itself is raised when the plan
+       * is agreed, so it waits for no visit.
+       */
+      balanceAfterVisit: { type: Number, default: null, min: 1 },
       instalmentAmounts: { type: [Number], default: [] },
       /*
        * How many payments were already behind us when the plan was set.

@@ -28,7 +28,16 @@
  * returns numbers, which is what makes it testable against real shapes.
  */
 
-const PLAN_MODES = Object.freeze(['each', 'every2', 'total']);
+const PLAN_MODES = Object.freeze(['each', 'every2', 'total', 'advance']);
+
+/*
+ * "advance" (owner request, 17 Dec 2026): "Need options to select advance
+ * payment and after which servicing ask remaining payment." Two payments --
+ * money up front when the cover is agreed, and the rest once a service the
+ * owner names has been done. Which service that is, is `balanceAfterVisit`
+ * on the plan; the amounts are the advance and the balance, in that order.
+ */
+const BALANCE_AFTER_DEFAULT = 2;
 
 /**
  * How many PM visits a cover of this frequency has in a year.
@@ -62,6 +71,7 @@ function visitsPerInstalment(mode) {
 function instalmentCount(mode, visitCount) {
   const visits = Math.max(0, Number(visitCount) || 0);
   if (mode === 'total') return 1;
+  if (mode === 'advance') return 2; // the advance, then the balance
   if (visits === 0) return 0;
   const per = visitsPerInstalment(mode);
   return Math.ceil(visits / per);
@@ -92,7 +102,20 @@ function suggestedInstalmentAmount(mode, visitCount, total) {
  * is what the client agreed.
  */
 function hasPerInstalmentAmounts(mode) {
-  return mode === 'every2';
+  return mode === 'every2' || mode === 'advance';
+}
+
+/**
+ * Which PM visit releases the balance of an advance plan.
+ *
+ * Kept inside the cover's own visits: a balance owed after a service the
+ * cover does not have would never fall due at all.
+ */
+function balanceAfterVisitOf(plan, visitCount) {
+  const visits = Math.max(1, Number(visitCount) || 1);
+  const asked = Number(plan && plan.balanceAfterVisit);
+  if (!Number.isInteger(asked) || asked < 1) return Math.min(BALANCE_AFTER_DEFAULT, visits);
+  return Math.min(asked, visits);
 }
 
 /**
@@ -126,11 +149,41 @@ function instalmentsDueAfter(mode, completedVisits, visitCount) {
 }
 
 /**
+ * How many payments are owed now, for any plan.
+ *
+ * The one callers should use. "total" and the advance of an "advance" plan
+ * are not earned by visits -- they are raised when the cover is agreed --
+ * so this counts only what the visits have earned since.
+ */
+function instalmentsDue(plan, completedVisits, visitCount) {
+  const mode = plan && plan.mode;
+  if (mode === 'advance') {
+    const done = Math.max(0, Number(completedVisits) || 0);
+    // The advance is index 0 and is raised up front; the balance is index 1.
+    return done >= balanceAfterVisitOf(plan, visitCount) ? 2 : 1;
+  }
+  return instalmentsDueAfter(mode, completedVisits, visitCount);
+}
+
+/** Is this payment one that falls due when the cover is agreed, not later? */
+function isRaisedUpFront(plan, index) {
+  const mode = plan && plan.mode;
+  if (mode === 'total') return index === 0;
+  if (mode === 'advance') return index === 0;
+  return false;
+}
+
+/**
  * What Finance should read on the payment, so the person ringing the client
  * can say what it is for without opening anything else.
  */
-function instalmentRemark(mode, index, count) {
+function instalmentRemark(mode, index, count, plan) {
   if (mode === 'total') return 'AMC payment — the full amount';
+  if (mode === 'advance') {
+    if (index === 0) return 'AMC payment 1 of 2 — the advance';
+    const after = (plan && plan.balanceAfterVisit) || BALANCE_AFTER_DEFAULT;
+    return `AMC payment 2 of 2 — the balance, after service ${after}`;
+  }
   const n = index + 1;
   if (mode === 'each') return `AMC payment ${n} of ${count} — after service ${n}`;
   return `AMC payment ${n} of ${count} — after ${n * 2} services`;
@@ -164,7 +217,10 @@ function readPlan(input, { visitCount, total } = {}) {
       const typed = given ? readAmount(given[i]) : null;
       amounts.push(typed === null ? even : typed);
     }
-    return { mode, instalmentAmounts: amounts.length ? amounts : [even] };
+    const out = { mode, instalmentAmounts: amounts.length ? amounts : [even] };
+    // Which service releases the balance (17 Dec 2026) -- advance plans only.
+    if (mode === 'advance') out.balanceAfterVisit = balanceAfterVisitOf(input, visitCount);
+    return out;
   }
 
   const one = readAmount(given ? given[0] : (input && input.instalmentAmount));
@@ -173,6 +229,10 @@ function readPlan(input, { visitCount, total } = {}) {
 
 module.exports = {
   PLAN_MODES,
+  BALANCE_AFTER_DEFAULT,
+  balanceAfterVisitOf,
+  instalmentsDue,
+  isRaisedUpFront,
   visitsForAmcType,
   hasPerInstalmentAmounts,
   amountForInstalment,

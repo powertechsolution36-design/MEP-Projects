@@ -259,3 +259,58 @@ test('a plan sent with nothing in it is the whole amount, split from the AMC', a
   assert.equal(c.amcPaymentPlan.mode, 'total');
   assert.deepEqual(c.amcPaymentPlan.instalmentAmounts, [48000]);
 });
+
+test('an existing AMC can be put on an advance plan, balance after a chosen service', async () => {
+  // Owner, 17 Dec 2026, on a live cover: "Need options to select advance
+  // payment and after which servicing ask remaining payment."
+  const s = store({ contracts: [amc(withVisits(4))] });
+  const c = await contractService.setAmcPaymentPlan(
+    'c1', { mode: 'advance', instalmentAmounts: [100000, 75000], balanceAfterVisit: 3 }, auth(), s
+  );
+  assert.equal(c.amcPaymentPlan.mode, 'advance');
+  assert.equal(c.amcPaymentPlan.balanceAfterVisit, 3);
+
+  const rows = await pendingFor(s, 'c1');
+  assert.equal(rows.length, 1, 'the advance alone, raised on saving the plan');
+  assert.equal(rows[0].amount, 100000);
+  assert.match(rows[0].remark, /the advance/);
+
+  await contractService.setVisitCompletedDate('c1', 0, new Date(), auth(), s, { siteIndex: 0 });
+  await contractService.setVisitCompletedDate('c1', 1, new Date(), auth(), s, { siteIndex: 0 });
+  assert.equal((await pendingFor(s, 'c1')).length, 1, 'two services in, the balance is not due');
+
+  await contractService.setVisitCompletedDate('c1', 2, new Date(), auth(), s, { siteIndex: 0 });
+  const after = await pendingFor(s, 'c1');
+  assert.equal(after.length, 2);
+  assert.equal(after[1].amount, 75000);
+});
+
+test('on a cover whose chosen service is already behind us, the balance is asked for at once', async () => {
+  // Not never: the owner says "the balance after service 2" on a cover
+  // whose second visit happened in March, and he means it is owed.
+  const s = store({
+    contracts: [amc({
+      scheduledVisits: [
+        { month: '2026-01', completedDate: new Date('2026-01-20') },
+        { month: '2026-04', completedDate: new Date('2026-04-20') },
+        { month: '2026-07', completedDate: null },
+        { month: '2026-10', completedDate: null },
+      ],
+    })],
+  });
+  await contractService.setAmcPaymentPlan(
+    'c1', { mode: 'advance', instalmentAmounts: [100000, 75000], balanceAfterVisit: 2 }, auth(), s
+  );
+  const rows = await pendingFor(s, 'c1');
+  assert.equal(rows.length, 2, 'the advance and the balance together');
+  assert.equal(rows[0].amount, 100000);
+  assert.equal(rows[1].amount, 75000);
+});
+
+test('saving an advance plan twice does not bill either payment twice', async () => {
+  const s = store({ contracts: [amc(withVisits(4))] });
+  const body = { mode: 'advance', instalmentAmounts: [100000, 75000], balanceAfterVisit: 2 };
+  await contractService.setAmcPaymentPlan('c1', body, auth(), s);
+  await contractService.setAmcPaymentPlan('c1', body, auth(), s);
+  assert.equal((await pendingFor(s, 'c1')).length, 1);
+});

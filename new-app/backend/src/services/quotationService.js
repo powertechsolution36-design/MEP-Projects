@@ -833,9 +833,15 @@ async function convertQuotationToAmc(quotationId, input, actorAuth, deps) {
      * (his decision). The by-visit plans raise theirs as the team finishes
      * visits — see contractService.completePmVisitForContract.
      */
+    /*
+     * What falls due the moment the cover exists: the whole amount of a
+     * "total" plan, or the advance of an "advance" one (17 Dec 2026). The
+     * by-visit payments are raised as the team finishes visits -- see
+     * contractService.completePmVisitForContract.
+     */
     let payment = null;
     const totalDueNow = amcInstalments.amountForInstalment(plan, 0);
-    if (plan.mode === 'total' && totalDueNow > 0) {
+    if ((plan.mode === 'total' || plan.mode === 'advance') && totalDueNow > 0) {
       payment = await txnDeps.paymentRepo.create(
         {
           companyId,
@@ -843,7 +849,7 @@ async function convertQuotationToAmc(quotationId, input, actorAuth, deps) {
           personName: draft.customer,
           phone: draft.phone,
           amount: totalDueNow,
-          remark: amcInstalments.instalmentRemark('total', 0, 1),
+          remark: amcInstalments.instalmentRemark(plan.mode, 0, amcInstalments.instalmentCount(plan.mode), plan),
           lastCallDate: null,
           discussionNotes: '',
           nextCallDate: null,

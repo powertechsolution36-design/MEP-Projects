@@ -755,6 +755,14 @@ async function setAmcPaymentPlan(contractId, input, actorAuth, deps) {
   plan.creditedInstalments = amcInstalments.instalmentsDueAfter(
     plan.mode, completedVisitCount(contract), visits
   );
+  /*
+   * An advance plan credits nothing: both its payments are a choice just
+   * made, not work already billed. The advance is raised below, and the
+   * balance when its service is done -- or at once, if that service is
+   * already behind us, which is the honest reading of "the balance after
+   * service 2" on a cover whose second visit happened in March.
+   */
+  if (plan.mode === 'advance') plan.creditedInstalments = 0;
   const updated = await deps.contractRepo.update(actorAuth.companyId, contractId, { amcPaymentPlan: plan });
 
   /*
@@ -763,15 +771,22 @@ async function setAmcPaymentPlan(contractId, input, actorAuth, deps) {
    * quotation is accepted — and only if this cover has no payment raised
    * against it already, so saving the plan twice does not bill twice.
    */
-  if (plan.mode === 'total') {
-    await raiseTotalIfUnraised(updated, actorAuth, deps);
+  if (plan.mode === 'total' || plan.mode === 'advance') {
+    await raiseUpfrontIfUnraised(updated, actorAuth, deps);
+    // An advance plan's balance may already be earned -- its service done
+    // months ago -- so it is asked for now rather than never.
+    if (plan.mode === 'advance') await raiseInstalmentsEarned(updated, actorAuth, deps);
   }
   return { ...updated, status: computeContractStatus(updated), payment: paymentOf(updated) };
 }
 
-/** The one payment a "whole amount" plan makes, unless it is already there. */
-async function raiseTotalIfUnraised(contract, actorAuth, deps) {
-  const amount = amcInstalments.amountForInstalment(contract.amcPaymentPlan, 0);
+/**
+ * The payment that falls due when the cover is agreed: the whole amount of
+ * a "total" plan, or the advance of an "advance" one. Not written twice.
+ */
+async function raiseUpfrontIfUnraised(contract, actorAuth, deps) {
+  const plan = contract.amcPaymentPlan || {};
+  const amount = amcInstalments.amountForInstalment(plan, 0);
   if (!(amount > 0)) return null;
   if (!deps.paymentRepo || !deps.paymentRepo.listByContract) return null;
   try {
@@ -783,7 +798,7 @@ async function raiseTotalIfUnraised(contract, actorAuth, deps) {
       personName: contract.customer || '',
       phone: contract.phone || '',
       amount,
-      remark: amcInstalments.instalmentRemark('total', 0, 1),
+      remark: amcInstalments.instalmentRemark(plan.mode, 0, amcInstalments.instalmentCount(plan.mode), plan),
       lastCallDate: null,
       discussionNotes: '',
       nextCallDate: null,
@@ -1305,11 +1320,13 @@ function scheduledVisitCount(contract) {
  */
 async function raiseInstalmentsEarned(contract, actorAuth, deps) {
   const plan = contract && contract.amcPaymentPlan;
-  if (!plan || (plan.mode !== 'each' && plan.mode !== 'every2')) return [];
+  // "total" is raised when the cover is agreed and earns nothing from
+  // visits; an "advance" plan earns its balance from one, so it belongs here.
+  if (!plan || !['each', 'every2', 'advance'].includes(plan.mode)) return [];
   if (!deps.paymentRepo || !deps.paymentRepo.listByContract) return [];
 
   const visits = scheduledVisitCount(contract) || amcInstalments.visitsForAmcType(contract.amcType);
-  const owed = amcInstalments.instalmentsDueAfter(plan.mode, completedVisitCount(contract), visits);
+  const owed = amcInstalments.instalmentsDue(plan, completedVisitCount(contract), visits);
   if (owed <= 0) return [];
 
   const count = amcInstalments.instalmentCount(plan.mode, visits);
@@ -1322,6 +1339,9 @@ async function raiseInstalmentsEarned(contract, actorAuth, deps) {
     const taken = new Set(existing.map((p) => Number(p.amcInstalmentIndex)));
     for (let i = credited; i < owed; i += 1) {
       if (taken.has(i)) continue;
+      // The advance was raised when the plan was agreed; only its balance
+      // is earned here.
+      if (amcInstalments.isRaisedUpFront(plan, i)) continue;
       const payment = await deps.paymentRepo.create( // eslint-disable-line no-await-in-loop
         {
           companyId: actorAuth.companyId,
@@ -1329,7 +1349,7 @@ async function raiseInstalmentsEarned(contract, actorAuth, deps) {
           personName: contract.customer || '',
           phone: contract.phone || '',
           amount: amcInstalments.amountForInstalment(plan, i),
-          remark: amcInstalments.instalmentRemark(plan.mode, i, count),
+          remark: amcInstalments.instalmentRemark(plan.mode, i, count, plan),
           lastCallDate: null,
           discussionNotes: '',
           nextCallDate: null,
@@ -1359,7 +1379,7 @@ async function raiseInstalmentsEarned(contract, actorAuth, deps) {
         await deps.notificationRepo.create( // eslint-disable-line no-await-in-loop
           {
             companyId: actorAuth.companyId,
-            text: `AMC payment due: "${contract.site}" — ${amcInstalments.instalmentRemark(plan.mode, i, count)}.`,
+            text: `AMC payment due: "${contract.site}" — ${amcInstalments.instalmentRemark(plan.mode, i, count, plan)}.`,
             date: todayDate(),
             targetRoles: ['finance', 'admin'],
             readByUserIds: [],
