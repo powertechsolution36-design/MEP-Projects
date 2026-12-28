@@ -278,20 +278,46 @@ test('quotation → sales order — with no ChecklistTemplate at all, falls back
  * both starting at zero. The convert screen pre-fills the same two boxes; this
  * covers the API path, and that whatever is typed on the screen still wins.
  */
-test('quotation → sales order — equipment section total fills equipment selling, accessories section total fills accessories cost', async () => {
+/*
+ * CHANGED 28 Dec 2026, owner's decision: "the machine(equipment)
+ * installation total should not be added in highside but it should go in
+ * the low side." This test held that the whole equipment section filled
+ * the high side; it now holds the split that replaced it — the machines on
+ * the high side, the work of installing them on the low.
+ */
+test('quotation → sales order — the machines fill the high side; installing them joins the accessories on the low', async () => {
   const store = storeWith({
     enquiries: [baseEnquiry()],
-    quotations: [baseQuotation({ equipmentTotal: 340000, accessoriesTotal: 85000 })],
+    quotations: [baseQuotation({
+      equipmentSupplyTotal: 300000,
+      equipmentInstallTotal: 40000,
+      equipmentTotal: 340000,
+      accessoriesTotal: 85000,
+    })],
+  });
+  const result = await convert(store, {});
+  assert.equal(result.salesOrder.highSideSelling, 300000, 'the machines alone');
+  assert.equal(result.salesOrder.lowSideCost, 125000, '85,000 accessories + 40,000 to install the machines');
+  // The money has not changed, only where it sits.
+  assert.equal(result.salesOrder.highSideSelling + result.salesOrder.lowSideCost, 425000);
+  // Untouched by this change: the equipment purchase figure still starts at 0.
+  assert.equal(result.salesOrder.highSidePurchase, 0);
+  // Knock-on, and intended: the accessories target expense fills itself from
+  // the accessories cost less 35% (owner request, 20 Nov 2026), so it follows
+  // the larger low side.
+  assert.equal(result.salesOrder.lowSideTargetExpense, 81250); // 125000 - 35%
+});
+
+test('quotation → sales order — a quotation with no installation priced puts the lot on the high side', async () => {
+  const store = storeWith({
+    enquiries: [baseEnquiry()],
+    quotations: [baseQuotation({
+      equipmentSupplyTotal: 340000, equipmentInstallTotal: 0, equipmentTotal: 340000, accessoriesTotal: 85000,
+    })],
   });
   const result = await convert(store, {});
   assert.equal(result.salesOrder.highSideSelling, 340000);
   assert.equal(result.salesOrder.lowSideCost, 85000);
-  // Untouched by this change: the equipment purchase figure still starts at 0.
-  assert.equal(result.salesOrder.highSidePurchase, 0);
-  // Knock-on, and intended: the accessories target expense already fills
-  // itself from the accessories cost less 35% (owner request, 20 Nov 2026),
-  // so filling the cost from the quotation now fills the target too.
-  assert.equal(result.salesOrder.lowSideTargetExpense, 55250); // 85000 - 35%
 });
 
 test('quotation → sales order — figures typed on the convert screen override the quotation totals', async () => {

@@ -582,11 +582,18 @@ async function convertQuotationToSalesOrder(quotationId, soOverrides, actorAuth,
     projectName: (enquiry && enquiry.name) || quotation.customerName || '',
     siteAddress: quotation.customerAddress || '',
     totalCost: quotation.grandTotal || 0,
-    // Same two figures the convert screen pre-fills, so the API path and the
-    // screen agree: equipment section total -> equipment selling, accessories
-    // section total -> accessories cost. Both basic, both overridable below.
-    highSideSelling: quotation.equipmentTotal || 0,
-    lowSideCost: quotation.accessoriesTotal || 0,
+    /*
+     * Owner, 28 Dec 2026: "the machine(equipment) installation total should
+     * not be added in highside but it should go in the low side."
+     *
+     * The high side is the machines themselves, so it takes the equipment
+     * SUPPLY total alone. Installing them is low-side work like any other,
+     * so the equipment installation goes in with the accessories. The two
+     * still come to the same money; it is now split where the work is.
+     * Both figures are overridable by the form below.
+     */
+    highSideSelling: quotation.equipmentSupplyTotal || 0,
+    lowSideCost: (quotation.accessoriesTotal || 0) + (quotation.equipmentInstallTotal || 0),
     ...given,
     contacts,
   };

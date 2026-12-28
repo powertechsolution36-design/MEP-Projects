@@ -7,6 +7,7 @@ const { requireCompanyContext } = require('../middleware/tenantGuard');
 const { requireRole } = require('../middleware/roleMiddleware');
 const { TEMPLATE_FIELDS } = require('../services/quotationService');
 const { listPresets } = require('../services/quotationPresets');
+const { lastInstallRatesByName, withLastInstallRates } = require('../services/itemNameService');
 const { getEffectiveDivisions } = require('../services/subscriptionService');
 
 /**
@@ -44,7 +45,23 @@ function createQuotationTemplateRouter(deps) {
   router.get('/presets', async (req, res) => {
     try {
       const divisions = await getEffectiveDivisions(req.auth.companyId, deps);
-      return res.json({ presets: listPresets(divisions) });
+      const presets = listPresets(divisions);
+      /*
+       * Owner request (28 Dec 2026): "keep all installation amount pre
+       * filled, reference the amount that was used for previous quotation."
+       * A preset carries the rates it was written with; what the work
+       * actually costs moves, so each line's installation rate is replaced
+       * by the one that item was last quoted at by THIS company, where
+       * there is one. The supply rates are left exactly as the preset has
+       * them -- the owner settled on 14 Dec that those are fixed.
+       */
+      for (const preset of presets) {
+        // eslint-disable-next-line no-await-in-loop
+        const byName = await lastInstallRatesByName(req.auth.companyId, preset.division, deps);
+        preset.equipmentItems = withLastInstallRates(preset.equipmentItems, byName);
+        preset.accessoriesItems = withLastInstallRates(preset.accessoriesItems, byName);
+      }
+      return res.json({ presets });
     } catch (err) {
       return sendError(res, err, 'quotationTemplateRoutes');
     }

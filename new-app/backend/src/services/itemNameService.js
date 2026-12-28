@@ -175,6 +175,47 @@ async function autocomplete(companyId, division, query, limit, deps) {
 /**
  * List all items for a company/division.
  */
+/**
+ * The installation rate each item was last quoted at, by name.
+ *
+ * Owner request (28 Dec 2026): "keep all installation amount pre filled,
+ * reference the amount that was used for previous quotation." A preset
+ * carries the rates it was written with; what a job actually costs to
+ * install moves, and the last quotation is the better guide.
+ *
+ * Only the INSTALLATION rate: the owner settled on 14 Dec 2026 that the
+ * accessories' supply rates "are fixed and are not going to change", so
+ * those stay exactly as the preset has them.
+ *
+ * Keyed by the same normalised name the library matches on, so spacing and
+ * capitals do not decide whether a rate is found.
+ */
+async function lastInstallRatesByName(companyId, division, deps) {
+  const out = new Map();
+  if (!deps.itemNameRepo || !deps.itemNameRepo.listByCompanyDivision) return out;
+  const items = await deps.itemNameRepo.listByCompanyDivision(companyId, division, 2000);
+  for (const i of items || []) {
+    const rate = Number(i.lastInstallationRate) || 0;
+    if (rate > 0) out.set(normalizeName(i.name), rate);
+  }
+  return out;
+}
+
+/**
+ * A preset's lines with each installation rate replaced by the one that
+ * item was last quoted at, where there is one. Pure: it is handed the
+ * rates and returns new rows, which is what makes it testable.
+ */
+function withLastInstallRates(lines, byName) {
+  if (!byName || !byName.size) return lines;
+  return (lines || []).map((line) => {
+    if (!line || !line.description) return line;
+    const rate = byName.get(normalizeName(line.description));
+    if (!rate) return line;
+    return { ...line, installationRate: rate };
+  });
+}
+
 async function listItems(companyId, division, deps) {
   return deps.itemNameRepo.listByCompanyDivision(companyId, division, 500);
 }
@@ -266,6 +307,8 @@ async function deleteItemName(companyId, itemId, deps) {
 }
 
 module.exports = {
+  lastInstallRatesByName,
+  withLastInstallRates,
   normalizeName,
   upsertItemName,
   bulkUpsertFromLineItems,

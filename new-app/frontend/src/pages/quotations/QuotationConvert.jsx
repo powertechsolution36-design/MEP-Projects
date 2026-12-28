@@ -75,15 +75,17 @@ export default function QuotationConvert() {
           projectTeam: '',
           crucialPoints: '',
           totalCost: e.grandTotal || 0,
-          // The quotation already priced both halves of the offer, so the
-          // order starts from those two figures: the equipment section total
-          // is what the equipment is being sold for, the accessories section
-          // total is the accessories cost. Both are basic (before GST), the
-          // same basis the quotation's own section totals print on, and both
-          // stay editable here.
-          highSideSelling: e.equipmentTotal || 0,
+          /*
+           * The quotation already priced both halves of the offer, so the
+           * order starts from its figures. Owner, 28 Dec 2026: the machines'
+           * INSTALLATION is not high side — the high side is the machines
+           * themselves, and installing them is low-side work, so it joins
+           * the accessories. Both are basic (before GST), the same basis the
+           * quotation's section totals print on, and both stay editable.
+           */
+          highSideSelling: e.equipmentSupplyTotal || 0,
           highSidePurchase: 0,
-          lowSideCost: e.accessoriesTotal || 0,
+          lowSideCost: (e.accessoriesTotal || 0) + (e.equipmentInstallTotal || 0),
           lowSideTargetExpense: 0,
           lowSideActualExpense: 0,
           termsAndConditions: DEFAULT_TERMS,
