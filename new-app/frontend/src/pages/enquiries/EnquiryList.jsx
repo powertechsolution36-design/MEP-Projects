@@ -49,6 +49,28 @@ export default function EnquiryList() {
   const PM_DIVISION = { hvac_pm: 'HVAC', solar_pm: 'Solar', mep_pm: 'MEP' };
   const divisionScope = PM_DIVISION[user?.role] || '';
 
+  /*
+   * Owner request (30 Dec 2026): "under enquiries add a bubble showing name
+   * of all sales person having sales login and admin ... and it will show
+   * the enquiries assigned to them."
+   *
+   * Whose leads these are, as a row of pills with a count each. The names
+   * come from the sales-candidate list the allocation dropdown already
+   * uses, so somebody who has been given no lead yet is still shown rather
+   * than quietly missing; a login that may not read that list falls back to
+   * the names on the leads themselves. Nothing is filtered server-side --
+   * the register is already loaded, so this only narrows what is shown.
+   */
+  const [people, setPeople] = useState([]);
+  const [person, setPerson] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.get('/api/enquiries/sales-candidates')
+      .then((d) => { if (alive) setPeople(d.candidates || []); })
+      .catch(() => { /* not allowed to see the list: the fallback covers it */ });
+    return () => { alive = false; };
+  }, []);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -95,6 +117,34 @@ export default function EnquiryList() {
   }
 
 
+  /*
+   * One pill per sales person, plus Everyone and -- only when there are any
+   * -- Not allocated. The count is what this register is showing, so it
+   * answers "how many has Sakshi got" at a glance.
+   */
+  const byId = new Map();
+  for (const e of enquiries) {
+    const id = e.assignedSalesUserId ? String(e.assignedSalesUserId) : '';
+    byId.set(id, (byId.get(id) || 0) + 1);
+  }
+  const named = people.length
+    ? people
+    : [...new Set(enquiries.filter((e) => e.assignedSalesUserId).map((e) => String(e.assignedSalesUserId)))]
+      .map((id) => ({
+        id,
+        name: (enquiries.find((e) => String(e.assignedSalesUserId) === id) || {}).assignedSalesName || 'Unnamed',
+      }));
+  const salesTabs = [
+    { key: '', label: 'Everyone', count: enquiries.length },
+    ...named.map((u) => ({ key: String(u.id), label: u.name, count: byId.get(String(u.id)) || 0 })),
+    ...(byId.get('') ? [{ key: 'none', label: 'Not allocated', count: byId.get('') }] : []),
+  ];
+  const shown = !person
+    ? enquiries
+    : enquiries.filter((e) => (person === 'none'
+      ? !e.assignedSalesUserId
+      : String(e.assignedSalesUserId || '') === person));
+
   return (
     <div className="enq-page">
       <div className="enq-header">
@@ -119,6 +169,24 @@ export default function EnquiryList() {
         </div>
       </div>
 
+      {/* Whose leads these are (owner request, 30 Dec 2026). */}
+      {salesTabs.length > 1 && (
+        <div className="amc-tabs" role="tablist" aria-label="Filter enquiries by sales person">
+          {salesTabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={person === t.key}
+              className={`amc-tab${person === t.key ? ' is-on' : ''}`}
+              onClick={() => setPerson(person === t.key ? '' : t.key)}
+            >
+              {t.label}<span className="amc-tab-n">{t.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {showFilters && (
         <EnquiryFilterPanel
           rows={enquiries}
@@ -133,11 +201,13 @@ export default function EnquiryList() {
 
       {loading ? (
         <p className="muted">Loading enquiries...</p>
-      ) : enquiries.length === 0 ? (
-        <p className="muted">No enquiries found.</p>
+      ) : shown.length === 0 ? (
+        <p className="muted">
+          {person ? 'No enquiries for this person.' : 'No enquiries found.'}
+        </p>
       ) : (
         <EnquiryTable
-          rows={sortRows(enquiries, sort, {
+          rows={sortRows(shown, sort, {
             name: (e) => e.name,
             date: (e) => e.createdAt,
             /* A lead's division is its segment -- which may also be AMC,
