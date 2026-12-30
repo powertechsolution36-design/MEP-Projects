@@ -46,6 +46,43 @@ function Kpi({ label, value, tone, note }) {
   );
 }
 
+/**
+ * The person's projects, grouped by where they stand.
+ *
+ * Owner request (30 Dec 2026): "this is so messy group them properly
+ * completed ongoing etc." A flat list mixed a job still being built with
+ * one finished months ago and one in its warranty year, in no order at
+ * all, so the question the panel exists to answer -- what is on this
+ * person NOW -- had to be picked out of it by eye.
+ *
+ * Running first, because that is the work; the ones with late points lead
+ * it, since those are what need chasing. Then the covers in service, then
+ * what is finished. A group with nothing in it is not shown at all.
+ */
+const PROJECT_GROUPS = [
+  { key: 'Ongoing', label: 'Running' },
+  { key: 'In Service', label: 'In service' },
+  { key: 'Completed', label: 'Completed' },
+];
+
+export function groupProjects(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const groups = PROJECT_GROUPS.map((g) => ({
+    ...g,
+    rows: list.filter((p) => p.status === g.key),
+  }));
+  // Anything with a status we do not know about is still somebody's work.
+  const known = new Set(PROJECT_GROUPS.map((g) => g.key));
+  const rest = list.filter((p) => !known.has(p.status));
+  if (rest.length) groups.push({ key: 'other', label: 'Other', rows: rest });
+  for (const g of groups) {
+    // The late ones first, then by name, so the order never jumps about.
+    g.rows.sort((a, b) => (b.overdue || 0) - (a.overdue || 0)
+      || String(a.name || '').localeCompare(String(b.name || '')));
+  }
+  return groups.filter((g) => g.rows.length);
+}
+
 export default function TeamWorkload() {
   const navigate = useNavigate();
   const [people, setPeople] = useState([]);
@@ -197,23 +234,30 @@ export default function TeamWorkload() {
 
                 <h4>Projects</h4>
                 {person.projectList.length === 0 ? <p className="muted">Nothing on them.</p> : (
-                  <ul className="tw-list">
-                    {person.projectList.map((p) => (
-                      <li key={p.id}>
-                        <button type="button" className="name-link" onClick={() => navigate(`/projects/${p.id}`)}>{p.name}</button>
-                        <div className="tw-meta">
-                          <span className={divisionClass(p.division)}>{p.division}</span>
-                          <span className="status-badge">{p.asManager ? 'as Manager' : 'on site'}</span>
-                          <span className="muted">{p.stage} · {p.status}</span>
-                          {p.overdue > 0 && (
-                            <span className="status-badge status-lost">
-                              {p.overdue} point{p.overdue === 1 ? '' : 's'} late
-                            </span>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  groupProjects(person.projectList).map((group) => (
+                    <div key={group.key}>
+                      <h5 className="tw-group">
+                        {group.label}<span className="tw-group-n">{group.rows.length}</span>
+                      </h5>
+                      <ul className="tw-list">
+                        {group.rows.map((p) => (
+                          <li key={p.id}>
+                            <button type="button" className="name-link" onClick={() => navigate(`/projects/${p.id}`)}>{p.name}</button>
+                            <div className="tw-meta">
+                              <span className={divisionClass(p.division)}>{p.division}</span>
+                              <span className="status-badge">{p.asManager ? 'as Manager' : 'on site'}</span>
+                              <span className="muted">{p.stage}</span>
+                              {p.overdue > 0 && (
+                                <span className="status-badge status-lost">
+                                  {p.overdue} point{p.overdue === 1 ? '' : 's'} late
+                                </span>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
                 )}
 
                 <h4>Service calls</h4>

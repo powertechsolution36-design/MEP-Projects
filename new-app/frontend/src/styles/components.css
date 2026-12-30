@@ -2900,6 +2900,30 @@
 .tw-kpis .kpi-card { padding: var(--s-4) var(--s-5); }
 .tw-kpis .kpi-value { font-size: var(--fs-xl); }
 
+/*
+ * A group heading inside the person panel (owner request, 30 Dec 2026:
+ * "group them properly completed ongoing etc"). Quieter than the h4 above
+ * it -- it divides a list, it does not start a new section.
+ */
+.tw-group {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin: var(--s-5) 0 var(--s-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semi);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--text-secondary);
+}
+.tw-group-n {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-pill);
+  background: var(--n-100);
+  color: var(--text-secondary);
+}
 .tw-list { list-style: none; margin: 0 0 var(--s-5); padding: 0; }
 .tw-list > li {
   padding: var(--s-4) 0;
