@@ -65,22 +65,62 @@ const PROJECT_GROUPS = [
   { key: 'Completed', label: 'Completed' },
 ];
 
-export function groupProjects(rows) {
+/* The order a service call moves through, and the one worth reading it in. */
+const CALL_GROUPS = [
+  { key: 'Registered', label: 'Registered' },
+  { key: 'Assigned', label: 'Assigned' },
+  { key: 'Scheduled', label: 'Scheduled' },
+  { key: 'Completed', label: 'Completed' },
+];
+
+/* A day's work: given out, handed back, signed off. */
+const TASK_GROUPS = [
+  { key: 'Assigned', label: 'Assigned' },
+  { key: 'AwaitingReview', label: 'Waiting for review' },
+  { key: 'Approved', label: 'Approved' },
+];
+
+/**
+ * Split rows into the groups above, in that order, dropping the empty ones
+ * and keeping anything unrecognised under Other rather than losing it.
+ * `sort` orders within a group.
+ */
+function group(rows, spec, sort) {
   const list = Array.isArray(rows) ? rows : [];
-  const groups = PROJECT_GROUPS.map((g) => ({
-    ...g,
-    rows: list.filter((p) => p.status === g.key),
-  }));
-  // Anything with a status we do not know about is still somebody's work.
-  const known = new Set(PROJECT_GROUPS.map((g) => g.key));
-  const rest = list.filter((p) => !known.has(p.status));
+  const groups = spec.map((g) => ({ ...g, rows: list.filter((r) => r.status === g.key) }));
+  const known = new Set(spec.map((g) => g.key));
+  const rest = list.filter((r) => !known.has(r.status));
   if (rest.length) groups.push({ key: 'other', label: 'Other', rows: rest });
-  for (const g of groups) {
-    // The late ones first, then by name, so the order never jumps about.
-    g.rows.sort((a, b) => (b.overdue || 0) - (a.overdue || 0)
-      || String(a.name || '').localeCompare(String(b.name || '')));
-  }
+  if (sort) groups.forEach((g) => g.rows.sort(sort));
   return groups.filter((g) => g.rows.length);
+}
+
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
+
+export function groupProjects(rows) {
+  // The late ones first, then by name, so the order never jumps about.
+  return group(rows, PROJECT_GROUPS, (a, b) => (b.overdue || 0) - (a.overdue || 0) || byName(a, b));
+}
+
+/**
+ * Service calls, in the order one moves through: registered, assigned,
+ * scheduled, then what is done. The open ones run oldest first -- a call
+ * registered three weeks ago is the one being forgotten -- and the
+ * completed ones newest first, because that is a record, read backwards.
+ */
+export function groupCalls(rows) {
+  const at = (r) => (r && r.date ? new Date(r.date).getTime() : 0);
+  return group(rows, CALL_GROUPS, (a, b) => (
+    a.status === 'Completed' ? at(b) - at(a) : at(a) - at(b)
+  ));
+}
+
+/** The same, for a person's daily tasks. */
+export function groupTasks(rows) {
+  const at = (r) => (r && r.taskDate ? new Date(r.taskDate).getTime() : 0);
+  return group(rows, TASK_GROUPS, (a, b) => (
+    a.status === 'Approved' ? at(b) - at(a) : at(a) - at(b)
+  ));
 }
 
 export default function TeamWorkload() {
@@ -262,37 +302,43 @@ export default function TeamWorkload() {
 
                 <h4>Service calls</h4>
                 {person.callList.length === 0 ? <p className="muted">None assigned to them.</p> : (
-                  <ul className="tw-list">
-                    {person.callList.map((c) => (
-                      <li key={c.id}>
-                        <button type="button" className="name-link" onClick={() => navigate(`/service-calls/${c.id}`)}>
-                          {c.customer || c.site || 'Service call'}
-                        </button>
-                        <div className="tw-meta">
-                          <span className="status-badge">{c.type === 'PM' ? 'AMC / PM visit' : 'Complaint'}</span>
-                          <span className={`status-badge ${c.status === 'Completed' ? 'status-won' : 'status-pending'}`}>{c.status}</span>
-                          {c.date && <span className="muted">{fmtDate(c.date)}</span>}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  groupCalls(person.callList).map((g) => (
+                    <div key={g.key}>
+                      <h5 className="tw-group">{g.label}<span className="tw-group-n">{g.rows.length}</span></h5>
+                      <ul className="tw-list">
+                        {g.rows.map((c) => (
+                          <li key={c.id}>
+                            <button type="button" className="name-link" onClick={() => navigate(`/service-calls/${c.id}`)}>
+                              {c.customer || c.site || 'Service call'}
+                            </button>
+                            <div className="tw-meta">
+                              <span className="status-badge">{c.type === 'PM' ? 'AMC / PM visit' : 'Complaint'}</span>
+                              {c.date && <span className="muted">{fmtDate(c.date)}</span>}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
                 )}
 
                 <h4>Daily tasks</h4>
                 {person.taskList.length === 0 ? <p className="muted">None.</p> : (
-                  <ul className="tw-list">
-                    {person.taskList.slice(0, 25).map((t) => (
-                      <li key={t.id}>
-                        <span className="tw-plain">{t.title}</span>
-                        <div className="tw-meta">
-                          <span className={`status-badge ${t.status === 'Approved' ? 'status-won' : 'status-pending'}`}>
-                            {t.status === 'AwaitingReview' ? 'Waiting for review' : t.status}
-                          </span>
-                          <span className="muted">{fmtDate(t.taskDate)}</span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  groupTasks(person.taskList.slice(0, 25)).map((g) => (
+                    <div key={g.key}>
+                      <h5 className="tw-group">{g.label}<span className="tw-group-n">{g.rows.length}</span></h5>
+                      <ul className="tw-list">
+                        {g.rows.map((t) => (
+                          <li key={t.id}>
+                            <span className="tw-plain">{t.title}</span>
+                            <div className="tw-meta">
+                              <span className="muted">{fmtDate(t.taskDate)}</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
                 )}
 
                 <div className="modal-actions">
