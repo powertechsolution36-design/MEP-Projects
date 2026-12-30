@@ -5,6 +5,7 @@ import { today } from '../../utils/format';
 import useMyDivisions from '../../hooks/useMyDivisions';
 import TeamSelect, { useTeamCandidates, managerIdForName } from '../../components/TeamSelect';
 import DraftBar, { useDrafts } from '../../components/DraftBar';
+import MilestonePointSelect, { useChecklistPoints } from '../../components/MilestonePoints';
 
 /**
  * Quotation → SalesOrder (owner decision, 14 Nov 2026).
@@ -89,7 +90,7 @@ export default function QuotationConvert() {
           lowSideTargetExpense: 0,
           lowSideActualExpense: 0,
           termsAndConditions: DEFAULT_TERMS,
-          paymentMilestones: [{ description: '', amount: '' }],
+          paymentMilestones: [{ description: '', amount: '', checklistPointIndex: null }],
         });
       } catch (err) {
         alert(err.message);
@@ -99,6 +100,14 @@ export default function QuotationConvert() {
       }
     })();
   }, [id, navigate]);
+
+  /*
+   * Owner request (30 Dec 2026): the standalone Sales Order screen lets you
+   * say which checklist point earns each payment, and this one did not --
+   * so an order raised from a quotation, which is every order, could not
+   * have the links at all. The same control, reading the same points.
+   */
+  const { points: checklistPoints, templateName: checklistName } = useChecklistPoints(form && form.division);
 
   if (loading || !form) return <p className="muted">Loading...</p>;
 
@@ -121,7 +130,10 @@ export default function QuotationConvert() {
   }
   function addMilestone() {
     if (form.paymentMilestones.length >= 5) return;
-    setForm(prev => ({ ...prev, paymentMilestones: [...prev.paymentMilestones, { description: '', amount: '' }] }));
+    setForm(prev => ({
+      ...prev,
+      paymentMilestones: [...prev.paymentMilestones, { description: '', amount: '', checklistPointIndex: null }],
+    }));
   }
   function removeMilestone(idx) {
     setForm(prev => ({ ...prev, paymentMilestones: prev.paymentMilestones.filter((_, i) => i !== idx) }));
@@ -145,7 +157,12 @@ export default function QuotationConvert() {
         lowSideActualExpense: Number(form.lowSideActualExpense) || 0,
         paymentMilestones: form.paymentMilestones
           .filter(m => m.description && m.amount)
-          .map(m => ({ description: m.description, amount: Number(m.amount) })),
+          .map(m => ({
+            description: m.description,
+            amount: Number(m.amount),
+            // Which checklist point releases it; the first is the advance.
+            checklistPointIndex: m.checklistPointIndex === undefined ? null : m.checklistPointIndex,
+          })),
       };
       const result = await api.post(`/api/quotations/${id}/convert`, payload);
       // The order exists now, so the draft of it has done its job.
@@ -229,11 +246,28 @@ export default function QuotationConvert() {
           </div>
 
           <h3>Payment Milestones (max 5)</h3>
+          {/* The same rule the Sales Order screen states: the first payment
+              is the advance, taken against the order itself; every one after
+              it says which checklist point earns it. */}
+          <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>
+            {form.division
+              ? `The first payment is the advance. Each one after it is taken at a checklist point${checklistName ? ` (${checklistName})` : ''} — ${checklistPoints.length} to choose from.`
+              : 'Choose a division and the checklist points appear here.'}
+          </p>
           {form.paymentMilestones.map((m, i) => (
             <div key={i} className="milestone-row">
               <span className="milestone-num">{i + 1}.</span>
               <input placeholder="Description" value={m.description} onChange={e => setMilestone(i, 'description', e.target.value)} />
               <input type="number" placeholder="Amount" value={m.amount} onChange={e => setMilestone(i, 'amount', e.target.value)} />
+              {i === 0 ? (
+                <span className="muted" style={{ fontSize: 12 }}>taken on order</span>
+              ) : (
+                <MilestonePointSelect
+                  points={checklistPoints}
+                  value={m.checklistPointIndex}
+                  onChange={(v) => setMilestone(i, 'checklistPointIndex', v)}
+                />
+              )}
               {form.paymentMilestones.length > 1 && (
                 <button type="button" className="btn danger sm" onClick={() => removeMilestone(i)}>×</button>
               )}

@@ -377,3 +377,53 @@ test('the convert screen is told the lead’s name, so it pre-fills what the ser
   const q = await service.getQuotation('co1', 'qt1', store);
   assert.equal(q.enquiryName, 'Sneh Resort');
 });
+
+/*
+ * Owner, 30 Dec 2026: "when i click accepted created sales order in
+ * quotation i don't have checklist select option need that option." The
+ * standalone Sales Order screen has always let a payment say which
+ * checklist point earns it; the convert screen did not, so an order raised
+ * from a quotation — which is every order — could not carry the links at
+ * all. The screen now offers them; these hold that the server keeps them.
+ */
+test('quotation → sales order — a payment says which checklist point earns it', async () => {
+  const store = storeWith({
+    enquiries: [baseEnquiry()],
+    checklistTemplates: [{
+      id: 'tpl1', companyId: 'co1', division: 'HVAC', name: 'Standard HVAC', isDefault: true,
+      items: [
+        { text: 'Site survey', signResponsibility: 'ENGINEER' },
+        { text: 'Piping done', signResponsibility: 'ENGINEER' },
+        { text: 'Client sign-off', signResponsibility: 'CLIENT' },
+      ],
+    }],
+  });
+  const result = await convert(store, {
+    paymentMilestones: [
+      { description: 'Advance', amount: 100000, checklistPointIndex: null },
+      { description: 'On piping', amount: 60000, checklistPointIndex: 1 },
+      { description: 'On handover', amount: 40000, checklistPointIndex: 2 },
+    ],
+  });
+
+  // The order records what it agreed...
+  const ms = result.salesOrder.paymentMilestones;
+  assert.equal(ms[0].checklistPointIndex, null, 'the advance is taken on the order itself');
+  assert.equal(ms[1].checklistPointIndex, 1);
+  assert.equal(ms[2].checklistPointIndex, 2);
+
+  // ...and the project's own points carry the live link, which is what
+  // releases the money when the point is signed off.
+  assert.equal(result.project.checklist[1].releasesMilestoneIndex, 1);
+  assert.equal(result.project.checklist[2].releasesMilestoneIndex, 2);
+  assert.equal(result.project.checklist[0].releasesMilestoneIndex ?? null, null);
+});
+
+test('quotation → sales order — payments with no point named still convert', async () => {
+  const store = storeWith({ enquiries: [baseEnquiry()] });
+  const result = await convert(store, {
+    paymentMilestones: [{ description: 'Advance', amount: 100000 }, { description: 'Balance', amount: 100000 }],
+  });
+  assert.equal(result.payments.length, 2);
+  assert.equal(result.salesOrder.paymentMilestones[1].checklistPointIndex ?? null, null);
+});

@@ -5,7 +5,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { today } from '../../utils/format';
 import ContactsField from '../../components/ContactsField';
 import ClientSelect from '../../components/ClientSelect';
-import ContactPick from '../../components/ContactPick';
+import ContactPick, { peopleOf } from '../../components/ContactPick';
 import useMyDivisions from '../../hooks/useMyDivisions';
 
 /**
@@ -241,6 +241,8 @@ export default function ContractCreate() {
           <ContactsField
             value={form.contacts}
             onChange={(contacts) => setField('contacts', contacts)}
+            /* The client's own people, offered in the Name box (30 Dec 2026). */
+            people={peopleOf(pickedClient)}
           />
         </div>
 

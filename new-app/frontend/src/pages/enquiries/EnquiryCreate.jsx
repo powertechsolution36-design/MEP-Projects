@@ -4,7 +4,7 @@ import { api } from '../../api/client';
 import useMyDivisions from '../../hooks/useMyDivisions';
 import ContactsField from '../../components/ContactsField';
 import ClientSelect from '../../components/ClientSelect';
-import ContactPick from '../../components/ContactPick';
+import ContactPick, { peopleOf } from '../../components/ContactPick';
 
 /**
  * New Enquiry form — PWA `mEnq()` exact reproduction.
@@ -192,6 +192,8 @@ export default function EnquiryCreate() {
             value={form.contacts}
             onChange={(contacts) => setField('contacts', contacts)}
             label="Contacts at this site"
+            /* The client's own people, offered in the Name box (30 Dec 2026). */
+            people={peopleOf(pickedClient)}
           />
 
           <div className="filter-field">

@@ -17,13 +17,43 @@ import { useId } from 'react';
  * `value` is an array of { name, designation, phone }; `onChange` is handed
  * the next array. A row is removed with its own Remove button; a wholly blank
  * row is simply ignored when the form is saved.
+ *
+ * `people` (optional) are the client's own saved contacts. Owner request
+ * (30 Dec 2026): "when i click on add contact in contacts at this site i
+ * need to be able to have all the contacts saved in the client and then if
+ * i select the contact name and contact number will be filled." Given them,
+ * the Name box offers those people, and choosing one fills in their
+ * designation and number. Typing a name nobody saved still works exactly as
+ * before -- this suggests, it does not confine.
  */
 const MAX_CONTACTS = 10;
 const BLANK = { name: '', designation: '', phone: '' };
 
-export default function ContactsField({ value, onChange, label = 'Contacts at this client' }) {
+export default function ContactsField({ value, onChange, label = 'Contacts at this client', people = [] }) {
   const rows = Array.isArray(value) ? value : [];
   const baseId = useId();
+  const saved = Array.isArray(people) ? people.filter((p) => p && String(p.name || '').trim()) : [];
+  const listId = `${baseId}-people`;
+
+  /**
+   * A name typed or picked. When it is one of the client's own people, their
+   * designation and number come with it -- that is the whole point of the
+   * list. Anything else is just a name, left exactly as typed.
+   */
+  function setName(i, v) {
+    const typed = String(v || '').trim().toLowerCase();
+    const match = saved.find((p) => String(p.name || '').trim().toLowerCase() === typed);
+    onChange(rows.map((r, n) => {
+      if (n !== i) return r;
+      if (!match) return { ...r, name: v };
+      return {
+        ...r,
+        name: match.name,
+        designation: match.designation || r.designation || '',
+        phone: match.phone || '',
+      };
+    }));
+  }
 
   function setRow(i, key, v) {
     onChange(rows.map((r, n) => (n === i ? { ...r, [key]: v } : r)));
@@ -42,7 +72,18 @@ export default function ContactsField({ value, onChange, label = 'Contacts at th
       <p className="muted contacts-hint">
         Name and designation of each person at the site — purchase, maintenance, owner.
         Leave it empty if there is only the one number above.
+        {saved.length ? ' Start typing a name to pick one of this client’s people — their number comes with them.' : ''}
       </p>
+
+      {saved.length ? (
+        <datalist id={listId}>
+          {saved.map((p, i) => (
+            <option key={i} value={p.name}>
+              {[p.designation, p.phone].filter(Boolean).join(' · ')}
+            </option>
+          ))}
+        </datalist>
+      ) : null}
 
       {rows.length > 0 && (
         <ul className="contacts-rows">
@@ -53,7 +94,8 @@ export default function ContactsField({ value, onChange, label = 'Contacts at th
                 <input
                   id={`${baseId}-n-${i}`}
                   value={r.name || ''}
-                  onChange={(e) => setRow(i, 'name', e.target.value)}
+                  list={saved.length ? listId : undefined}
+                  onChange={(e) => setName(i, e.target.value)}
                 />
               </div>
               <div className="filter-field">
