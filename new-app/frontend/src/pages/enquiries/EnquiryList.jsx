@@ -32,9 +32,15 @@ export default function EnquiryList() {
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState(() => (searchParams.get('segment') ? { segment: searchParams.get('segment') } : {}));
   const [showFilters, setShowFilters] = useState(() => Boolean(searchParams.get('segment')));
-  // Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest.
-  /* Owner request (9 Dec 2026): "in sort add division also." */
-  const sortModes = modesFor({ division: true });
+  /*
+   * Owner request (23 Nov 2026): A–Z, Z–A, newest, oldest. Division was
+   * added to the sort on 9 Dec 2026 and taken off again on 30 Dec: the
+   * Division box sits right beside the sort and does the job properly, by
+   * showing one division's leads rather than merely grouping them, so the
+   * sort offered a second, weaker way to the same place. A login that had
+   * chosen it falls back to the default order by itself.
+   */
+  const sortModes = modesFor();
   const [sort, setSort] = useSort('enquiries', sortModes);
   /*
    * Owner request (9 Dec 2026): the division beside the sort, so picking
@@ -210,9 +216,6 @@ export default function EnquiryList() {
           rows={sortRows(shown, sort, {
             name: (e) => e.name,
             date: (e) => e.createdAt,
-            /* A lead's division is its segment -- which may also be AMC,
-               and that sorts after the three divisions. */
-            division: (e) => e.segment,
           })}
           todayKey={todayKey()}
           onOpen={(e) => navigate(`/enquiries/${e.id}`)}
