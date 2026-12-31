@@ -294,6 +294,19 @@ function createEnquiryFakeStore(seed = {}) {
     async deleteManyByCompany(companyId) {
       state.projects = state.projects.filter((p) => String(p.companyId) !== String(companyId));
     },
+    /** Mirrors the real repo: set on every row of that challan that has none. */
+    async setChallanPdfTokenIfMissing(companyId, id, challanNumber, token) {
+      const doc = state.projects.find((p) => matchesId(p, id) && String(p.companyId) === String(companyId));
+      if (!doc) return null;
+      (doc.deliveryChallans || []).forEach((row) => {
+        if (String(row.challanNumber) === String(challanNumber) && !row.pdfToken) row.pdfToken = token;
+      });
+      return cloneDeep(doc);
+    },
+    async findByChallanPdfToken(token) {
+      const doc = state.projects.find((p) => (p.deliveryChallans || []).some((r) => r.pdfToken === token));
+      return doc ? cloneDeep(doc) : null;
+    },
   };
 
   const paymentRepo = {

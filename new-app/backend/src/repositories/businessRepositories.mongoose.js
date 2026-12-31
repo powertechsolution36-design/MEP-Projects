@@ -323,6 +323,30 @@ const projectRepo = {
     const docs = await Project.find({ status: 'Ongoing', timelineSet: true }, { _id: 1, companyId: 1 }).lean();
     return docs.map((d) => ({ id: String(d._id), companyId: String(d.companyId) }));
   },
+  /*
+   * Owner request (31 Dec 2026): the client's link to one Delivery Challan.
+   * The token goes on every row of that challan number and only where there
+   * is none, so asking twice gives the same link rather than quietly
+   * invalidating the one already sent.
+   */
+  async setChallanPdfTokenIfMissing(companyId, id, challanNumber, token) {
+    await Project.updateOne(
+      { _id: id, companyId },
+      { $set: { 'deliveryChallans.$[row].pdfToken': token } },
+      {
+        arrayFilters: [{
+          'row.challanNumber': String(challanNumber),
+          $or: [{ 'row.pdfToken': { $exists: false } }, { 'row.pdfToken': null }],
+        }],
+      }
+    );
+    const doc = await Project.findOne({ _id: id, companyId }).lean();
+    return toPlainLean(doc);
+  },
+  async findByChallanPdfToken(token) {
+    const doc = await Project.findOne({ 'deliveryChallans.pdfToken': token }).lean();
+    return toPlainLean(doc);
+  },
 };
 
 // Part-payment subdocuments come back from .lean() with only `_id`; the

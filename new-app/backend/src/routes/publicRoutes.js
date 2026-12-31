@@ -5,6 +5,7 @@ const service = require('../services/serviceCallService');
 const quotationService = require('../services/quotationService');
 const amcDocumentService = require('../services/amcDocumentService');
 const portalService = require('../services/portalService');
+const projectService = require('../services/projectService');
 const { ServiceError } = require('../errors');
 
 /**
@@ -13,6 +14,7 @@ const { ServiceError } = require('../errors');
  *   GET /api/public/service-reports/:token   the client's Service Report PDF
  *   GET /api/public/quotations/:token        the customer's Quotation PDF
  *   GET /api/public/amc-letters/:token       the client's AMC Letter PDF (paid AMCs only)
+ *   GET /api/public/delivery-challans/:token  one Delivery Challan PDF
  *   GET /api/public/projects/:token          one project's progress page
  *   GET /api/public/projects/:token/photos/:photoId   a photograph from it
  *
@@ -68,6 +70,32 @@ function createPublicRouter(deps) {
       // eslint-disable-next-line no-console
       console.error('[publicRoutes]', err);
       return res.status(500).type('text/plain').send('Could not create the quotation PDF.');
+    }
+  });
+
+  /*
+   * Owner request (31 Dec 2026): the client is sent their Delivery Challan
+   * on WhatsApp as a link. The token authorises ONE challan number -- not
+   * the project it belongs to and nothing else of the company's.
+   */
+  router.get('/delivery-challans/:token', async (req, res) => {
+    try {
+      const { filename, pdf } = await projectService.renderPublicDeliveryChallan(req.params.token, deps);
+      res.set({
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${filename}"`,
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Referrer-Policy': 'no-referrer',
+      });
+      return res.status(200).send(pdf);
+    } catch (err) {
+      if (err instanceof ServiceError) {
+        return res.status(err.status).type('text/plain').send(err.status === 404 ? 'Delivery challan not found.' : err.message);
+      }
+      // eslint-disable-next-line no-console
+      console.error('[publicRoutes]', err);
+      return res.status(500).type('text/plain').send('Could not create the delivery challan PDF.');
     }
   });
 

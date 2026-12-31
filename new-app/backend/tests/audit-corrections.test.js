@@ -241,6 +241,11 @@ test('audit-correction scope guard: only authorized routes and services exist', 
     'customerNotifier.js',
     'dailyTaskService.js',
     'dashboardService.js',
+    // UPDATE (owner request, 31 Dec 2026, "create design for DC"): the
+    // Delivery Challan is now a real PDF in the same house style as the
+    // quotation and the service report, instead of HTML written by the
+    // React panel. Pure rendering, like its three sibling *Pdf.js files.
+    'deliveryChallanPdf.js',
     'enquiryService.js',
     // UPDATE (owner request, 14 Nov 2026): a draft is only the form, put
     // away -- nothing is numbered and nothing downstream exists until the

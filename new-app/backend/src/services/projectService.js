@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const { ServiceError } = require('../errors');
 const ProjectPhoto = require('../models/ProjectPhoto');
 const { getEffectiveDivisions } = require('./subscriptionService');
@@ -391,6 +392,20 @@ async function getProject(projectId, actorAuth, deps) {
     // only way a project is tied to one -- through its sales order. Null for
     // an order raised before the quotation flow, or a walk-in order.
     project.quotation = so && so.quotationId ? await quotationSummaryForProject(actorAuth.companyId, so.quotationId, deps) : null;
+  }
+  /*
+   * Owner request (31 Dec 2026): the Delivery Challan is sent to the client
+   * on WhatsApp, so the screen needs the number to send it to. Name and
+   * phone only -- the rest of the client record stays where it lives.
+   */
+  project.clientName = null;
+  project.clientPhone = null;
+  if (project.clientId && deps.clientRepo && typeof deps.clientRepo.findById === 'function') {
+    const cl = await deps.clientRepo.findById(actorAuth.companyId, project.clientId).catch(() => null);
+    if (cl) {
+      project.clientName = cl.companyName || cl.clientName || null;
+      project.clientPhone = cl.phone || null;
+    }
   }
   // Owner request (19 Nov 2026): the screen says which Manager holds it.
   if (project.projectManagerUserId && deps.userRepoForEnquiry && deps.userRepoForEnquiry.findById) {
@@ -2246,6 +2261,102 @@ async function exportDeliveryChallanCsv(projectId, actorAuth, deps) {
   return lines.join('\n');
 }
 
+/* ---------- The client's Delivery Challan PDF (owner, 31 Dec 2026) ---------- */
+
+const CHALLAN_TOKEN_RE = /^[a-f0-9]{48}$/;
+
+/** The company and the client record the challan PDF is drawn from. */
+async function challanPdfContext(project, deps) {
+  const company = (await deps.companyRepo.findById(project.companyId)) || {};
+  let client = null;
+  if (project.clientId && deps.clientRepo && typeof deps.clientRepo.findById === 'function') {
+    try {
+      client = await deps.clientRepo.findById(project.companyId, project.clientId);
+    } catch {
+      /* A client record that cannot be read must not stop the challan: the
+         material, the quantities and the signatures are all on the project. */
+      client = null;
+    }
+  }
+  return { company, client: client || null };
+}
+
+/** `Delivery-Challan-<no>.pdf`, with anything awkward for a filename dropped. */
+function challanFilename(challanNumber) {
+  const safe = String(challanNumber || 'challan').replace(/[^A-Za-z0-9._-]+/g, '-');
+  return `Delivery-Challan-${safe}.pdf`;
+}
+
+/**
+ * The signed-in user's own copy of one challan, as a PDF. Any member of the
+ * project's company may take it -- the same gate as reading the project.
+ */
+async function renderDeliveryChallanPdf(projectId, challanNumber, actorAuth, deps) {
+  assertCompanyContext(actorAuth);
+  const project = await deps.projectRepo.findById(actorAuth.companyId, projectId);
+  if (!project) throw new ServiceError('Project not found.', 'NOT_FOUND', 404);
+  await attachSalesOrderNumber(project, deps);
+  const { buildDeliveryChallanPdf, challanRows } = require('./deliveryChallanPdf');
+  if (!challanRows(project, challanNumber).length) {
+    throw new ServiceError('Delivery challan not found.', 'NOT_FOUND', 404);
+  }
+  const { company, client } = await challanPdfContext(project, deps);
+  const pdf = await buildDeliveryChallanPdf({ company, project, challanNumber, client });
+  return { filename: challanFilename(challanNumber), pdf };
+}
+
+/**
+ * The client-facing link for one challan's PDF. The token is minted on the
+ * first ask and kept, so sending the same challan twice sends the same link.
+ */
+async function getDeliveryChallanPdfLink(projectId, challanNumber, actorAuth, deps) {
+  assertCompanyContext(actorAuth);
+  const project = await deps.projectRepo.findById(actorAuth.companyId, projectId);
+  if (!project) throw new ServiceError('Project not found.', 'NOT_FOUND', 404);
+  const { challanRows } = require('./deliveryChallanPdf');
+  const rows = challanRows(project, challanNumber);
+  if (!rows.length) throw new ServiceError('Delivery challan not found.', 'NOT_FOUND', 404);
+  const existing = rows.map((r) => r.pdfToken).find(Boolean);
+  if (existing) return { pdfToken: existing };
+  const token = crypto.randomBytes(24).toString('hex');
+  const updated = await deps.projectRepo.setChallanPdfTokenIfMissing(
+    actorAuth.companyId, projectId, challanNumber, token
+  );
+  const after = challanRows(updated || project, challanNumber).map((r) => r.pdfToken).find(Boolean);
+  return { pdfToken: after || token };
+}
+
+/**
+ * Public (no login) challan PDF for the client, addressed only by the
+ * unguessable token in the link they were sent. One token, one challan:
+ * nothing else about the project or the company is reachable from here.
+ */
+async function renderPublicDeliveryChallan(token, deps) {
+  if (typeof token !== 'string' || !CHALLAN_TOKEN_RE.test(token)) {
+    throw new ServiceError('Delivery challan not found.', 'NOT_FOUND', 404);
+  }
+  const project = await deps.projectRepo.findByChallanPdfToken(token);
+  if (!project) throw new ServiceError('Delivery challan not found.', 'NOT_FOUND', 404);
+  const row = (project.deliveryChallans || []).find((d) => d.pdfToken === token);
+  if (!row) throw new ServiceError('Delivery challan not found.', 'NOT_FOUND', 404);
+  await attachSalesOrderNumber(project, deps);
+  const { company, client } = await challanPdfContext(project, deps);
+  const { buildDeliveryChallanPdf } = require('./deliveryChallanPdf');
+  const pdf = await buildDeliveryChallanPdf({ company, project, challanNumber: row.challanNumber, client });
+  return { filename: challanFilename(row.challanNumber), pdf };
+}
+
+/** The sales order number is on the order, not the project; the PDF prints it. */
+async function attachSalesOrderNumber(project, deps) {
+  if (project.salesOrderNumber || !project.salesOrderId) return;
+  try {
+    const so = await deps.salesOrderRepo.findById(project.companyId, project.salesOrderId);
+    project.salesOrderNumber = so ? so.orderNumber : null;
+  } catch {
+    project.salesOrderNumber = null;
+  }
+}
+
 /**
  * Single source of truth for the detailed project report (§30 item 11 --
  * this task's resolution of the audit's "two independently-maintained
@@ -2506,6 +2617,9 @@ module.exports = {
   runDelayCheckForProject,
   exportProjectsCsv,
   exportDeliveryChallanCsv,
+  renderDeliveryChallanPdf,
+  getDeliveryChallanPdfLink,
+  renderPublicDeliveryChallan,
   getProjectReport,
   exportProjectReportCsv,
   prepareServiceConversion,

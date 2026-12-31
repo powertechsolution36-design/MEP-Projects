@@ -3,6 +3,7 @@ import { api, getStoredToken } from '../../api/client';
 import { API_BASE_URL } from '../../config';
 import { fmtDate } from '../../utils/format';
 import { todayKey } from '../../utils/platform';
+import { whatsappUrl } from '../../utils/whatsapp';
 
 /**
  * Delivery Challans — PWA `challanPanel()` / `mDC()` / `saveDC()` /
@@ -20,7 +21,7 @@ import { todayKey } from '../../utils/platform';
  *   items keep insertion order within their group
  *
  * Each group is one physical document: it gets a header row, an "add item to
- * this DC" action and its own printable challan (`printDC`). The tally row,
+ * this DC" action and its own PDF, with a link to send the client. The tally row,
  * the returnable banners and the per-row balance all come from the PWA.
  */
 
@@ -62,66 +63,14 @@ function nextChallanNumber(rows) {
   return String(max + 1);
 }
 
-/**
- * PWA FACT (printDC, index.html:2430-2446): one printable document per
- * challan number — company header, the challan's meta grid, its item table
- * and two signature blocks. Opened in a new window and printed there, so
- * the on-screen app is never replaced by a print view.
- *
- * Styling note: the heading colour follows this app's own document styling
- * (the quotation and AMC documents use the same brand blue) instead of the
- * PWA's red, so every document the company sends looks like one family.
- * Content, columns and signature wording are unchanged.
+/*
+ * Owner request (31 Dec 2026, "create design for DC"): the challan used to
+ * be printed from a page this file wrote by hand. It is now a real PDF,
+ * built on the server in the same house style as the quotation, the AMC
+ * letter and the service report (backend/src/services/deliveryChallanPdf.js),
+ * so there is ONE challan design and it cannot drift from the rest of what
+ * the company sends out. The old buildChallanHtml() was deleted with it.
  */
-function buildChallanHtml({ challanNumber, group, project, company }) {
-  const esc = (v) => String(v === undefined || v === null ? '' : v)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const co = company || {};
-  const rows = group.items.map((entry, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td>${esc(entry.d.materialName)}</td>
-        <td>${esc(entry.d.quantity)}</td>
-        <td>${esc(entry.d.unit || '')}</td>
-        <td>${entry.d.returnable ? 'Returnable' : 'Consumable'}</td>
-        <td>${esc(entry.d.remark || '')}</td>
-      </tr>`).join('');
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Delivery Challan ${esc(challanNumber)}</title>
-<style>
-  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 12px; padding: 26px; color: #16202e; }
-  h1 { color: #123f7a; font-size: 20px; margin: 0; }
-  h2 { font-size: 15px; margin: 14px 0 8px; border-bottom: 2px solid #123f7a; padding-bottom: 3px; }
-  .sub { color: #526372; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-  th { background: #f4f6f8; text-align: left; padding: 6px; border: 1px solid #d4dbe3; }
-  td { padding: 6px; border: 1px solid #e2e7ec; }
-  .g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin-top: 8px; }
-  .g span { color: #6c7c8c; }
-  .sig { margin-top: 46px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
-  .sig div { border-top: 1px solid #333; padding-top: 5px; }
-  @media print { body { padding: 0; } }
-</style></head><body>
-<h1>${esc(co.displayName || co.name || '')}</h1>
-<div class="sub">${[co.address, co.phone, co.email].filter(Boolean).map(esc).join(' · ')}</div>
-<h2>DELIVERY CHALLAN — No. ${esc(challanNumber)}</h2>
-<div class="g">
-  <div><span>Project:</span> <b>${esc(project.name)}</b></div>
-  <div><span>SO No:</span> <b>${esc(project.salesOrderNumber || '-')}</b></div>
-  <div><span>Date:</span> <b>${esc(fmtDate(group.date))}</b></div>
-  <div><span>Received By:</span> <b>${esc(group.receivedByName || '')}</b></div>
-  <div><span>Customer:</span> ${esc(project.customer || '-')}</div>
-  <div><span>Division:</span> ${esc(project.division)}</div>
-</div>
-<table>
-  <thead><tr><th>#</th><th>Material Description</th><th>Qty</th><th>Unit</th><th>Type</th><th>Remark</th></tr></thead>
-  <tbody>${rows}</tbody>
-</table>
-<div class="sig">
-  <div>Delivered By / ${esc(co.displayName || co.name || '')}</div>
-  <div>Received By (Client / Site)</div>
-</div>
-</body></html>`;
-}
 
 export default function DeliveryChallanPanel({ project, projectId, canAct, notInService, onProjectUpdated, autoOpenNew = false }) {
   const rows = project.deliveryChallans || [];
@@ -133,6 +82,7 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
   const [editForm, setEditForm] = useState({});
   const [returnIdx, setReturnIdx] = useState(null);
   const [returnForm, setReturnForm] = useState({ quantity: '', remark: '' });
+  const [copied, setCopied] = useState(null); // challan whose link went to the clipboard
 
   // PWA FACT (index.html:2343-2346): group by challan number, first row of a
   // group carries its shared header values, groups sorted numerically.
@@ -261,23 +211,58 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
-  async function printChallan(challanNumber) {
+  /**
+   * The challan as a PDF. Opened through fetch rather than a plain link
+   * because the staff copy needs the login token, which a new tab has not
+   * got. The blob is handed to the browser's own viewer, so printing and
+   * saving are its job, not ours.
+   */
+  async function openChallanPdf(challanNumber) {
+    setBusy(true);
     try {
-      // The printed challan carries the company's own letterhead, which
-      // lives in the Company Profile (the authority for company details).
-      const profile = await api.get('/api/companies/my-profile').catch(() => null);
-      const html = buildChallanHtml({
-        challanNumber,
-        group: groups.get(challanNumber),
-        project,
-        company: profile ? profile.company : null,
-      });
-      const w = window.open('', '_blank');
-      if (!w) { setError('Allow pop-ups to print the challan'); return; }
-      w.document.write(html);
-      w.document.close();
-      setTimeout(() => w.print(), 400);
-    } catch (err) { setError(err.message); }
+      const resp = await fetch(
+        `${API_BASE_URL}/api/projects/${projectId}/delivery-challans/${encodeURIComponent(challanNumber)}/pdf`,
+        { headers: { Authorization: `Bearer ${getStoredToken()}` } }
+      );
+      if (!resp.ok) throw new Error('Could not build the challan PDF');
+      const url = URL.createObjectURL(await resp.blob());
+      const w = window.open(url, '_blank');
+      if (!w) setError('Allow pop-ups to open the challan');
+      // Freed late: revoking at once can beat the new tab to the file.
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
+  /**
+   * The client's own link to this challan. Minted on the first ask and kept
+   * after that, so sending the same challan twice sends the same link and an
+   * older message never stops working.
+   */
+  async function shareChallan(challanNumber) {
+    setBusy(true);
+    try {
+      const d = await api.get(
+        `/api/projects/${projectId}/delivery-challans/${encodeURIComponent(challanNumber)}/share-link`
+      );
+      if (!d || !d.pdfToken) throw new Error('Could not make the link');
+      const url = `${window.location.origin}/api/public/delivery-challans/${d.pdfToken}`;
+      const wa = whatsappUrl(
+        project.clientPhone,
+        `Dear ${project.clientName || project.customer || 'Sir/Madam'},\n\n`
+        + `Please find our delivery challan No. ${challanNumber}`
+        + `${project.name ? ` for ${project.name}` : ''}:\n${url}`
+      );
+      if (wa) { window.open(wa, '_blank', 'noopener'); return; }
+      /* No number on the client's record: give them the link to paste. */
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        setError(null);
+        setCopied(challanNumber);
+        setTimeout(() => setCopied(null), 4000);
+        return;
+      }
+      window.prompt('Copy the challan link', url);
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
   async function exportCsv() {
@@ -350,15 +335,16 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
                       <td colSpan={columnCount}>
                         <strong>DC No {key}</strong> · {fmtDate(g.date)} · Received by: {g.receivedByName || '-'}
                         {g.remark ? ` · ${g.remark}` : ''}
-                        {canAct && notInService && (
-                          <span className="btn-row" style={{ marginLeft: 8 }}>
+                        <span className="btn-row" style={{ marginLeft: 8 }}>
+                          {canAct && notInService && (
                             <button className="btn ghost sm" onClick={() => openNew(key)}>+ add item to this DC</button>
-                            <button className="btn sec sm" onClick={() => printChallan(key)}>🖨 Print DC</button>
-                          </span>
-                        )}
-                        {!(canAct && notInService) && (
-                          <button className="btn sec sm" style={{ marginLeft: 8 }} onClick={() => printChallan(key)}>🖨 Print DC</button>
-                        )}
+                          )}
+                          <button className="btn sec sm" disabled={busy} onClick={() => openChallanPdf(key)}>📄 Challan PDF</button>
+                          <button className="btn sec sm" disabled={busy} onClick={() => shareChallan(key)}>
+                            {project.clientPhone ? 'Send on WhatsApp' : 'Copy link for the client'}
+                          </button>
+                        </span>
+                        {copied === key && <span className="muted" style={{ marginLeft: 8 }}>Link copied.</span>}
                       </td>
                     </tr>,
                     ...g.items.map((entry, n) => {

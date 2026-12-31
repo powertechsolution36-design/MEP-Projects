@@ -92,6 +92,16 @@ const deliveryChallanItemSchema = new Schema(
     // (durable ref) above.
     receivedByName: { type: String },
     remark: { type: String }, // PWA FACT
+    /*
+     * Owner request (31 Dec 2026): the challan is sent to the client as a
+     * PDF link. The 48-hex-character token is the only key to that link and
+     * it authorises ONE challan number. It is written onto every row of the
+     * challan, because a challan is its rows and there is no document of its
+     * own to hang it on; every row of one challan carries the same value.
+     * Minted on the first request for a link, never on entry, so no challan
+     * has a live link until somebody asks to send it.
+     */
+    pdfToken: { type: String, default: null },
   },
   { _id: false }
 );
@@ -214,5 +224,8 @@ projectSchema.index({ companyId: 1, salesOrderId: 1 }, { unique: true });
 projectSchema.index({ companyId: 1, assignedEngineerIds: 1 });
 // A Manager's own list is the commonest read there is now.
 projectSchema.index({ companyId: 1, projectManagerUserId: 1 });
+/* The client's challan link is looked up by its token alone, with no company
+   in hand -- sparse, because almost no challan row ever has one. */
+projectSchema.index({ 'deliveryChallans.pdfToken': 1 }, { sparse: true });
 
 module.exports = model('Project', projectSchema);

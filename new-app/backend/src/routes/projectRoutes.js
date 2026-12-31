@@ -42,6 +42,8 @@ const { requireCompanyContext, rejectClientSuppliedCompanyId } = require('../mid
  *   DELETE /api/projects/:id/delivery-challans/:i                 delete one DC item
  *   POST   /api/projects/:id/delivery-challans/:i/return           record a material return
  *   GET    /api/projects/:id/delivery-challans/export.csv           DC CSV export
+ *   GET    /api/projects/:id/delivery-challans/:no/pdf            one challan as a PDF
+ *   GET    /api/projects/:id/delivery-challans/:no/share-link     the client's link to it
  *   GET    /api/projects/:id/report                                detailed report (JSON)
  *   GET    /api/projects/:id/report/export.csv                       detailed report (CSV)
  *   POST   /api/projects/:id/delay-check                            manual delay-check trigger (no scheduler wired up in this task)
@@ -405,6 +407,37 @@ function createProjectRouter(deps) {
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename="delivery-challan.csv"`);
       return res.status(200).send(csv);
+    })
+  );
+
+  /*
+   * Owner request (31 Dec 2026): the Delivery Challan as a real document.
+   * `.pdf` is the staff's own copy; `/share-link` mints (or returns) the
+   * unguessable token behind the client's link. Declared before '/:id/report'
+   * only for readability -- the paths do not collide.
+   */
+  router.get(
+    '/:id/delivery-challans/:challanNumber/pdf',
+    handle(async (req, res) => {
+      const { filename, pdf } = await service.renderDeliveryChallanPdf(
+        req.params.id, req.params.challanNumber, req.auth, deps
+      );
+      res.set({
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${filename}"`,
+        'Cache-Control': 'private, no-store',
+      });
+      return res.status(200).send(pdf);
+    })
+  );
+
+  router.get(
+    '/:id/delivery-challans/:challanNumber/share-link',
+    handle(async (req, res) => {
+      const result = await service.getDeliveryChallanPdfLink(
+        req.params.id, req.params.challanNumber, req.auth, deps
+      );
+      return res.status(200).json(result);
     })
   );
 
