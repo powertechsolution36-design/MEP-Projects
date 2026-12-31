@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtDate } from '../../utils/format';
 import SortSelect, { useSort, sortRows, modesFor } from '../../components/SortSelect';
+import { useChallanPdf } from '../../components/ChallanPdfViewer';
 
 /**
  * Delivery Challan register.
@@ -14,8 +15,12 @@ import SortSelect, { useSort, sortRows, modesFor } from '../../components/SortSe
  * The panel inside a project is unchanged and is still where a challan is
  * written. This is the way in from the other end: the storekeeper has a
  * challan number in hand and wants to know which project it belongs to.
- * Every row links back to its project, where it can be edited, returned
- * against and printed.
+ * Every row links back to its project, where it can be edited and returned
+ * against. Owner request (31 Dec 2026): "this should also open PDF if i
+ * click on it" -- so the challan number itself opens the document, in the
+ * same viewer the project's own panel uses. Somebody holding a paper
+ * challan reads the number off it, finds the row and has the PDF, without
+ * going through the project at all.
  */
 /*
  * Who may write a challan: the Manager of the project, an engineer
@@ -38,6 +43,7 @@ export default function DeliveryChallans() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [onlyOutstanding, setOnlyOutstanding] = useState(false);
+  const { open: openChallanPdf, busy: pdfBusy, error: pdfError, viewer } = useChallanPdf();
   /* Owner request (9 Dec 2026): "in sort add division also." */
   const sortModes = modesFor({ division: true });
   const [sort, setSort] = useSort('challans', sortModes);
@@ -82,6 +88,7 @@ export default function DeliveryChallans() {
 
   return (
     <div className="enq-page">
+      {viewer}
       <div className="detail-head">
         <h2>Delivery Challan</h2>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -157,6 +164,7 @@ export default function DeliveryChallans() {
       )}
 
       {error && <div className="panel err">{error}</div>}
+      {pdfError && <div className="panel err">{pdfError}</div>}
 
       {loading ? <p>Loading…</p> : (
         <div className="panel">
@@ -185,7 +193,17 @@ export default function DeliveryChallans() {
                 )}
                 {shown.map((r) => (
                   <tr key={`${r.projectId}-${r.challanNumber}`}>
-                    <td><b>DC-{r.challanNumber}</b></td>
+                    <td>
+                      <button
+                        type="button"
+                        className="name-link"
+                        disabled={pdfBusy}
+                        title="Open this challan as a PDF"
+                        onClick={() => openChallanPdf(r.projectId, r.challanNumber)}
+                      >
+                        <b>DC-{r.challanNumber}</b>
+                      </button>
+                    </td>
                     <td>{r.date ? fmtDate(r.date) : <span className="muted">—</span>}</td>
                     <td>
                       {/* Linked to the project, where it is written,

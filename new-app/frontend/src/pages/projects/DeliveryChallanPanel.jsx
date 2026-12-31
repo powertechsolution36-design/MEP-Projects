@@ -4,6 +4,7 @@ import { API_BASE_URL } from '../../config';
 import { fmtDate } from '../../utils/format';
 import { todayKey } from '../../utils/platform';
 import { whatsappUrl } from '../../utils/whatsapp';
+import { useChallanPdf } from '../../components/ChallanPdfViewer';
 
 /**
  * Delivery Challans — PWA `challanPanel()` / `mDC()` / `saveDC()` /
@@ -83,7 +84,9 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
   const [returnIdx, setReturnIdx] = useState(null);
   const [returnForm, setReturnForm] = useState({ quantity: '', remark: '' });
   const [copied, setCopied] = useState(null); // challan whose link went to the clipboard
-  const [viewing, setViewing] = useState(null); // { challanNumber, url } while the PDF viewer is open
+  /* The challan PDF viewer, shared with the Delivery Challan register so the
+     same document opens the same way from either screen. */
+  const { open: openChallanPdf, busy: pdfBusy, error: pdfError, viewer } = useChallanPdf();
 
   // PWA FACT (index.html:2343-2346): group by challan number, first row of a
   // group carries its shared header values, groups sorted numerically.
@@ -213,43 +216,6 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
   }
 
   /**
-   * The challan as a PDF, shown INSIDE the app.
-   *
-   * Owner request (31 Dec 2026): "i should be able to see this pdf in my
-   * app." It used to open in a new tab, which a pop-up blocker stops
-   * without saying so -- the challan was built and the screen looked as if
-   * nothing had happened. Now it opens in a viewer here, with Print, Open
-   * in a new tab and Download on it, so the browser's blocker is never
-   * between somebody and their own document.
-   *
-   * Fetched rather than linked because the staff copy needs the login
-   * token, which a plain <iframe src> would not send.
-   */
-  async function openChallanPdf(challanNumber) {
-    setBusy(true);
-    try {
-      const resp = await fetch(
-        `${API_BASE_URL}/api/projects/${projectId}/delivery-challans/${encodeURIComponent(challanNumber)}/pdf`,
-        { headers: { Authorization: `Bearer ${getStoredToken()}` } }
-      );
-      if (!resp.ok) throw new Error('Could not build the challan PDF');
-      const url = URL.createObjectURL(await resp.blob());
-      setViewing({ challanNumber, url });
-    } catch (err) { setError(err.message); } finally { setBusy(false); }
-  }
-
-  // A blob handed out is a blob held: freed when the panel goes away too.
-  useEffect(() => () => { if (viewing) URL.revokeObjectURL(viewing.url); }, [viewing]);
-
-  /** Close the viewer and give the blob back. */
-  function closeViewer() {
-    setViewing((v) => {
-      if (v) URL.revokeObjectURL(v.url);
-      return null;
-    });
-  }
-
-  /**
    * The client's own link to this challan. Minted on the first ask and kept
    * after that, so sending the same challan twice sends the same link and an
    * older message never stops working.
@@ -297,49 +263,6 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
     } catch (err) { setError(`Export failed: ${err.message}`); }
   }
 
-  /*
-   * <object>, not <iframe>: a browser with no built-in PDF viewer shows the
-   * fallback inside it, where an iframe would show a blank white rectangle
-   * and no clue what went wrong. Printing goes through the embedded
-   * document's own window so the PDF prints, not the page around it, and
-   * falls back to a new tab where that is not allowed.
-   */
-  const viewer = viewing && (
-    <div className="modal-overlay" onClick={closeViewer}>
-      <div className="modal modal-xl dc-viewer" onClick={(e) => e.stopPropagation()}>
-        <div className="dc-viewer-bar">
-          <h3 style={{ margin: 0, border: 0, padding: 0 }}>Delivery Challan {viewing.challanNumber}</h3>
-          <span className="btn-row">
-            <button className="btn sec sm" onClick={() => {
-              /* Print the PDF itself, not the page around it. */
-              const f = document.getElementById('dc-pdf-frame');
-              try { f.contentWindow.focus(); f.contentWindow.print(); }
-              catch { window.open(viewing.url, '_blank'); }
-            }}>🖨 Print</button>
-            <a className="btn sec sm" href={viewing.url} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
-            <a className="btn sec sm" href={viewing.url} download={`Delivery-Challan-${viewing.challanNumber}.pdf`}>⬇ Download</a>
-            <button className="btn ghost sm" onClick={closeViewer}>Close</button>
-          </span>
-        </div>
-        <object
-          id="dc-pdf-frame"
-          data={viewing.url}
-          type="application/pdf"
-          className="dc-viewer-doc"
-          aria-label={`Delivery Challan ${viewing.challanNumber}`}
-        >
-          <div className="dc-viewer-fallback">
-            <p>This browser will not show a PDF on the page.</p>
-            <span className="btn-row">
-              <a className="btn pri sm" href={viewing.url} target="_blank" rel="noopener noreferrer">Open the challan in a new tab</a>
-              <a className="btn sec sm" href={viewing.url} download={`Delivery-Challan-${viewing.challanNumber}.pdf`}>⬇ Download it</a>
-            </span>
-          </div>
-        </object>
-      </div>
-    </div>
-  );
-
   return (
     <div className="panel flush" ref={panelRef}>
       {viewer}
@@ -360,6 +283,7 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
+      {pdfError && <div className="alert alert-error">{pdfError}</div>}
 
       {rows.length === 0 ? (
         <div className="empty-state">
@@ -399,7 +323,7 @@ export default function DeliveryChallanPanel({ project, projectId, canAct, notIn
                           {canAct && notInService && (
                             <button className="btn ghost sm" onClick={() => openNew(key)}>+ add item to this DC</button>
                           )}
-                          <button className="btn sec sm" disabled={busy} onClick={() => openChallanPdf(key)}>📄 Challan PDF</button>
+                          <button className="btn sec sm" disabled={busy || pdfBusy} onClick={() => openChallanPdf(projectId, key)}>📄 Challan PDF</button>
                           <button className="btn sec sm" disabled={busy} onClick={() => shareChallan(key)}>
                             {project.clientPhone ? 'Send on WhatsApp' : 'Copy link for the client'}
                           </button>
