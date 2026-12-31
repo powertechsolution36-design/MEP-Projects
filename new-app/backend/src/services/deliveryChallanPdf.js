@@ -9,7 +9,8 @@
  * same challan as a real PDF in the house style the quotation, the AMC
  * letter and the service report already share: company letterhead + logo,
  * a DELIVERY CHALLAN band, who it is going to, the material table, the
- * returnable summary, the declaration, and two signature blocks.
+ * the declaration, and two signature blocks -- the company's own signature
+ * and stamp on one of them.
  *
  * One challan number = one document, however many rows were entered on
  * however many days (the PWA always grouped them that way and the screen
@@ -36,8 +37,6 @@ const C = {
   line: '#e3e8ef',
   soft: '#f2f4f8',
   rule: '#b9c4d2', // the table's own ruling -- darker than a row separator
-  retBg: '#fff4e5',
-  retInk: '#9a5b00',
 };
 
 /** Decode a `data:image/png|jpeg;base64,...` URI to a Buffer; anything else -> null. */
@@ -205,9 +204,11 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
     /*
      * Owner request (31 Dec 2026): "put proper table and don't need - kind
      * consumable returnable." So: every cell ruled, the way a challan book
-     * is ruled, and the Returnable/Consumable column gone. Whether a line
-     * is returnable is still recorded and still drives the band below --
-     * it just is not a column on the printed document any more.
+     * is ruled, and the Returnable/Consumable column gone. Then, same day,
+     * "don't mention returnable material" -- so the band that listed what
+     * was still out went too. The app still records returnable lines and
+     * still chases them on screen; the printed challan simply says what
+     * was delivered and who took it.
      *
      * Description and Remark carry the text, so they share what the fixed
      * columns leave.
@@ -287,29 +288,12 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
     });
     doc.y += 12;
 
-    /* ---------- Returnable summary ---------- */
-    const returnables = rows.filter((d) => d.returnable);
-    if (returnables.length) {
-      const outstanding = returnables
-        .map((d) => ({ name: text(d.materialName), left: (Number(d.quantity) || 0) - (Number(d.returnedQuantity) || 0), unit: text(d.unit) }))
-        .filter((r) => r.left > 0);
-      ensure(54);
-      const y = doc.y;
-      const body = outstanding.length
-        ? outstanding.map((r) => `${r.name} — ${qty(r.left)} ${r.unit === '—' ? '' : r.unit}`.trim()).join(' · ')
-        : 'All returnable material on this challan has been returned.';
-      const h = doc.font('R').fontSize(9).heightOfString(body, { width: W - 20 }) + 26;
-      doc.roundedRect(L, y, W, h, 4).fillColor(C.retBg).fill();
-      doc.font('B').fontSize(7.5).fillColor(C.retInk).text('RETURNABLE MATERIAL — TO COME BACK', L + 10, y + 7, { width: W - 20, characterSpacing: 0.3 });
-      doc.font('R').fontSize(9).fillColor(C.retInk).text(body, L + 10, y + 18, { width: W - 20 });
-      doc.y = y + h + 10;
-    }
-
     /* ---------- Declaration ---------- */
     ensure(40);
     {
-      const d = 'Received the material listed above in good condition and in the quantities shown. '
-        + 'Returnable material remains the property of the company and is to be returned on completion of the work.';
+      /* Owner request (31 Dec 2026): "don't mention returnable material."
+         So the declaration says what the signature is for and stops there. */
+      const d = 'Received the material listed above in good condition and in the quantities shown.';
       const h = doc.font('R').fontSize(8.5).heightOfString(d, { width: W - 20 }) + 16;
       const y = doc.y;
       doc.roundedRect(L, y, W, h, 4).fillColor(C.soft).fill();
@@ -318,7 +302,9 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
     }
 
     /* ---------- Signatures ---------- */
-    ensure(120);
+    /* Tall enough for a round stamp beside a signature, not a token strip. */
+    const BOX_H = 96;
+    ensure(BOX_H + 46);
     {
       const y = doc.y;
       const boxW = (W - 20) / 2;
@@ -331,20 +317,43 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
        * a box with a name already in the middle of it leaves nowhere to
        * sign, which is the one thing this document is for.
        */
-      const sigBox = (x, label, name, under) => {
-        doc.roundedRect(x, y, boxW, 74, 4).lineWidth(0.8).strokeColor(C.line).stroke();
-        doc.font('B').fontSize(7.5).fillColor(C.muted).text(label.toUpperCase(), x + 10, y + 8, { width: boxW - 20, characterSpacing: 0.3 });
-        doc.font('B').fontSize(9.5).fillColor(C.navy).text(name, x, y + 80, { width: boxW });
-        doc.font('R').fontSize(8).fillColor(C.muted).text(under, x, y + 92, { width: boxW });
+      const sigBox = (x, label, name, under, images) => {
+        doc.roundedRect(x, y, boxW, BOX_H, 4).lineWidth(0.8).strokeColor(C.line).stroke();
+        doc.font('B').fontSize(7.5).fillColor(C.muted)
+          .text(label.toUpperCase(), x + 10, y + 8, { width: boxW - 20, characterSpacing: 0.3 });
+        /*
+         * Owner request (31 Dec 2026): "also need company stamp and sign."
+         * The same two scans the quotation signs with, from Company Profile
+         * (authorizedPerson.signatureBase64 / stampBase64) -- so the challan
+         * is signed by the company exactly as every other document is, and
+         * nothing here is hardcoded to one tenant. Each is FITTED into its
+         * half of the box, keeping its own shape; an unreadable or missing
+         * image simply leaves that half blank for a pen.
+         */
+        if (images) {
+          const half = (boxW - 30) / 2;
+          const ih = BOX_H - 30;
+          if (images.sign) {
+            try { doc.image(images.sign, x + 10, y + 20, { fit: [half, ih] }); } catch { /* leave it blank */ }
+          }
+          if (images.stamp) {
+            try { doc.image(images.stamp, x + 20 + half, y + 20, { fit: [half, ih] }); } catch { /* leave it blank */ }
+          }
+        }
+        doc.font('B').fontSize(9.5).fillColor(C.navy).text(name, x, y + BOX_H + 6, { width: boxW });
+        doc.font('R').fontSize(8).fillColor(C.muted).text(under, x, y + BOX_H + 18, { width: boxW });
       };
+      const person = co.authorizedPerson || {};
+      const signed = [person.name, person.designation].filter((v) => v && String(v).trim()).join(' · ');
       sigBox(L, 'Received by (site)', text(received), 'Signature & date');
       sigBox(
         L + boxW + 20,
         'Delivered by',
         `For ${co.displayName || co.name || ''}`,
-        'Authorised signatory'
+        signed || 'Authorised signatory',
+        { sign: imageBuffer(person.signatureBase64), stamp: imageBuffer(person.stampBase64) }
       );
-      doc.y = y + 112;
+      doc.y = y + BOX_H + 38;
     }
 
     /* ---------- Footer on every page ---------- */

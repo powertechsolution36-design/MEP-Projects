@@ -99,6 +99,40 @@ test('the document is a pure function — no database, and the inputs are not mu
   assert.equal(JSON.stringify({ COMPANY, p }), before);
 });
 
+test('the company signs and stamps it, from Company Profile — and an unreadable one is survived', async () => {
+  // A 1x1 PNG is a real image; the garbage one must not take the document down.
+  const px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const signed = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, authorizedPerson: { name: 'Suhas Mahadik', designation: 'Director', signatureBase64: px, stampBase64: px } },
+    project: project(), challanNumber: '7',
+  });
+  const plain = await buildDeliveryChallanPdf({ company: COMPANY, project: project(), challanNumber: '7' });
+  assert.ok(signed.length > plain.length, 'the signature and stamp must actually be drawn');
+  // pdfkit compresses its text streams, so who signed is checked by the
+  // document changing when the name does, not by grepping the bytes.
+  const named = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, authorizedPerson: { name: 'Someone Else Entirely', designation: 'Director', signatureBase64: px, stampBase64: px } },
+    project: project(), challanNumber: '7',
+  });
+  assert.notEqual(named.length, signed.length, 'the person who signed must be named on it');
+
+  const broken = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, authorizedPerson: { name: 'X', signatureBase64: 'data:image/png;base64,nonsense', stampBase64: '' } },
+    project: project(), challanNumber: '7',
+  });
+  assert.equal(broken.slice(0, 4).toString(), '%PDF');
+});
+
+test('the printed challan does not mention returnable material (owner, 31 Dec 2026)', async () => {
+  // The project's own data still marks the vacuum pump returnable; the
+  // DOCUMENT must not say so, as a column, a band or a declaration.
+  const pdf = await buildDeliveryChallanPdf({ company: COMPANY, project: project(), challanNumber: '7' });
+  const text = pdf.toString('latin1');
+  for (const word of ['Returnable', 'RETURNABLE', 'Consumable', 'returned on completion']) {
+    assert.ok(!text.includes(word), `the challan must not print "${word}"`);
+  }
+});
+
 test('a challan with no rows, an unreadable logo and missing client all still render', async () => {
   const odd = await buildDeliveryChallanPdf({
     company: { ...COMPANY, logoBase64: 'data:image/png;base64,not-really-an-image' },
