@@ -9,8 +9,8 @@
  * same challan as a real PDF in the house style the quotation, the AMC
  * letter and the service report already share: company letterhead + logo,
  * a DELIVERY CHALLAN band, who it is going to, the material table, the
- * the declaration, and two signature blocks -- the company's own signature
- * and stamp on one of them.
+ * and two signature blocks -- the company's own signature and stamp on one
+ * of them.
  *
  * One challan number = one document, however many rows were entered on
  * however many days (the PWA always grouped them that way and the screen
@@ -288,18 +288,12 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
     });
     doc.y += 12;
 
-    /* ---------- Declaration ---------- */
-    ensure(40);
-    {
-      /* Owner request (31 Dec 2026): "don't mention returnable material."
-         So the declaration says what the signature is for and stops there. */
-      const d = 'Received the material listed above in good condition and in the quantities shown.';
-      const h = doc.font('R').fontSize(8.5).heightOfString(d, { width: W - 20 }) + 16;
-      const y = doc.y;
-      doc.roundedRect(L, y, W, h, 4).fillColor(C.soft).fill();
-      doc.font('R').fontSize(8.5).fillColor(C.muted).text(d, L + 10, y + 8, { width: W - 20 });
-      doc.y = y + h + 14;
-    }
+    /*
+     * There is no declaration line. Owner, 31 Dec 2026: "no need to put
+     * Received the material listed above in good condition and in the
+     * quantities shown." The table says what went out and the signature
+     * says it was taken; a sentence between them said neither again.
+     */
 
     /* ---------- Signatures ---------- */
     /* Tall enough for a round stamp beside a signature, not a token strip. */

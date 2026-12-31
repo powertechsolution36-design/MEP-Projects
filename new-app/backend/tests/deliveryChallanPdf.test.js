@@ -131,6 +131,8 @@ test('the printed challan does not mention returnable material (owner, 31 Dec 20
   for (const word of ['Returnable', 'RETURNABLE', 'Consumable', 'returned on completion']) {
     assert.ok(!text.includes(word), `the challan must not print "${word}"`);
   }
+  // Owner, 31 Dec 2026: the declaration line went too.
+  assert.ok(!text.includes('in good condition'), 'the declaration line must stay off it');
 });
 
 test('a challan with no rows, an unreadable logo and missing client all still render', async () => {
