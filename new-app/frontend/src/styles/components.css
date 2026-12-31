@@ -3022,3 +3022,42 @@
 .size-chart .muted-row td { color: var(--text-muted); }
 .size-chart td:first-child,
 .size-chart th:first-child { white-space: nowrap; }
+
+/* The Delivery Challan PDF, shown inside the app (owner, 31 Dec 2026:
+   "i should be able to see this pdf in my app"). A tall sheet needs the
+   height of the window, not the width of a dialog, so the viewer overrides
+   the modal's own padding and scrolling and gives the page to the PDF. */
+.dc-viewer {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  height: calc(100dvh - var(--s-10));
+}
+.dc-viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+  padding: var(--s-5) var(--s-6);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.dc-viewer-doc {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--bg-muted, #f3f5f8);
+}
+.dc-viewer-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-5);
+  height: 100%;
+  padding: var(--s-7);
+  text-align: center;
+  color: var(--text-secondary);
+}
