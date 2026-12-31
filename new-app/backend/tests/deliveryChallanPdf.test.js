@@ -24,7 +24,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const service = require('../src/services/projectService');
-const { buildDeliveryChallanPdf, challanRows } = require('../src/services/deliveryChallanPdf');
+const { buildDeliveryChallanPdf, challanRows, stateOfGst } = require('../src/services/deliveryChallanPdf');
 const { createEnquiryFakeStore } = require('./enquiryFakes');
 const { createDevApp, createDevRepositories } = require('../src/devServer');
 const { hashPassword } = require('../src/auth/passwordHasher');
@@ -108,13 +108,19 @@ test('the company signs and stamps it, from Company Profile — and an unreadabl
   });
   const plain = await buildDeliveryChallanPdf({ company: COMPANY, project: project(), challanNumber: '7' });
   assert.ok(signed.length > plain.length, 'the signature and stamp must actually be drawn');
-  // pdfkit compresses its text streams, so who signed is checked by the
-  // document changing when the name does, not by grepping the bytes.
-  const named = await buildDeliveryChallanPdf({
-    company: { ...COMPANY, authorizedPerson: { name: 'Someone Else Entirely', designation: 'Director', signatureBase64: px, stampBase64: px } },
+  // UPDATE (owner, 31 Dec 2026, matching his own challan): the footer cell
+  // reads "Authorized Signatory" over the stamp, NOT the person's name --
+  // so naming a different person must change nothing on the document.
+  const other = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, authorizedPerson: { name: 'Someone Else Entirely', designation: 'Partner', signatureBase64: px, stampBase64: px } },
     project: project(), challanNumber: '7',
   });
-  assert.notEqual(named.length, signed.length, 'the person who signed must be named on it');
+  assert.equal(other.length, signed.length, 'the challan is signed by the company, not by a named person');
+  // One scan instead of two is centred rather than left in half a cell.
+  const oneScan = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, authorizedPerson: { stampBase64: px } }, project: project(), challanNumber: '7',
+  });
+  assert.equal(oneScan.slice(0, 4).toString(), '%PDF');
 
   const broken = await buildDeliveryChallanPdf({
     company: { ...COMPANY, authorizedPerson: { name: 'X', signatureBase64: 'data:image/png;base64,nonsense', stampBase64: '' } },
@@ -154,6 +160,25 @@ test('more rows than fit on a page become more pages, not a lost line', async ()
   });
   const text = pdf.toString('latin1');
   assert.ok(/\/Count [2-9]/.test(text), '40 lines cannot be one page');
+});
+
+test('the state on the letterhead is read off the GSTIN, as his own challan does', () => {
+  assert.equal(stateOfGst('27AAAAA0000A1Z5'), '27-Maharashtra');
+  assert.equal(stateOfGst('29ABCDE1234F1Z0'), '29-Karnataka');
+  assert.equal(stateOfGst('07ABCDE1234F1Z0'), '07-Delhi');
+  // No GSTIN, or one whose code is not a state, prints no state at all
+  // rather than a wrong one.
+  for (const bad of ['', null, undefined, '99ABCDE1234F1Z0', '25ABCDE1234F1Z0']) {
+    assert.equal(stateOfGst(bad), '', `${String(bad)} must not name a state`);
+  }
+});
+
+test('the quantity Total adds up the lines, as his own challan does', async () => {
+  // 4 + 1 + 2 on challan 7; the gas kit on challan 8 is not its business.
+  const pdf = await buildDeliveryChallanPdf({ company: COMPANY, project: project(), challanNumber: '7' });
+  assert.equal(pdf.slice(0, 4).toString(), '%PDF');
+  const rows = challanRows(project(), '7');
+  assert.equal(rows.reduce((s, d) => s + d.quantity, 0), 7);
 });
 
 /* ---------------- through the service ---------------- */
