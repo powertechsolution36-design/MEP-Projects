@@ -35,10 +35,9 @@ const C = {
   muted: '#5b6b7c',
   line: '#e3e8ef',
   soft: '#f2f4f8',
+  rule: '#b9c4d2', // the table's own ruling -- darker than a row separator
   retBg: '#fff4e5',
   retInk: '#9a5b00',
-  conBg: '#eef2f7',
-  conInk: '#44586d',
 };
 
 /** Decode a `data:image/png|jpeg;base64,...` URI to a Buffer; anything else -> null. */
@@ -203,37 +202,61 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
     /* ---------- Material table ---------- */
     section('Material delivered');
 
-    /* Column widths: Sr, Description, Qty, Unit, Kind, Remark. Description
-       and Remark carry the text, so they get what the fixed columns leave. */
+    /*
+     * Owner request (31 Dec 2026): "put proper table and don't need - kind
+     * consumable returnable." So: every cell ruled, the way a challan book
+     * is ruled, and the Returnable/Consumable column gone. Whether a line
+     * is returnable is still recorded and still drives the band below --
+     * it just is not a column on the printed document any more.
+     *
+     * Description and Remark carry the text, so they share what the fixed
+     * columns leave.
+     */
     const COLS = [
-      { key: 'sr', label: 'Sr', w: 26, align: 'center' },
+      { key: 'sr', label: 'Sr', w: 30, align: 'center' },
       { key: 'name', label: 'Description of material', w: 0 },
-      { key: 'qty', label: 'Qty', w: 46, align: 'right' },
-      { key: 'unit', label: 'Unit', w: 44 },
-      { key: 'kind', label: 'Kind', w: 76, align: 'center' },
+      { key: 'qty', label: 'Qty', w: 52, align: 'right' },
+      { key: 'unit', label: 'Unit', w: 50, align: 'center' },
       { key: 'remark', label: 'Remark', w: 0 },
     ];
-    const fixed = COLS.reduce((s, c) => s + c.w, 0);
+    const fixed = COLS.reduce((s2, c) => s2 + c.w, 0);
     const flex = W - fixed;
-    COLS[1].w = Math.round(flex * 0.58);
-    COLS[5].w = flex - COLS[1].w;
-    const xOf = (i) => L + COLS.slice(0, i).reduce((s, c) => s + c.w, 0);
+    COLS[1].w = Math.round(flex * 0.62);
+    COLS[4].w = flex - COLS[1].w;
+    const xOf = (i) => L + COLS.slice(0, i).reduce((s2, c) => s2 + c.w, 0);
+    const PAD = 6;
+
+    /** Every cell of one row, ruled: the outer box and each divider. */
+    function rule(y, h) {
+      doc.lineWidth(0.7).strokeColor(C.rule);
+      doc.rect(L, y, W, h).stroke();
+      COLS.forEach((c, i) => {
+        if (i === 0) return;
+        doc.moveTo(xOf(i), y).lineTo(xOf(i), y + h).stroke();
+      });
+    }
 
     function tableHead() {
-      ensure(24);
+      ensure(26);
       const y = doc.y;
-      doc.rect(L, y, W, 20).fillColor(C.soft).fill();
-      doc.font('B').fontSize(8).fillColor(C.muted);
+      doc.rect(L, y, W, 22).fillColor(C.soft).fill();
+      rule(y, 22);
+      doc.font('B').fontSize(8).fillColor(C.navy);
       COLS.forEach((c, i) => {
-        doc.text(c.label.toUpperCase(), xOf(i) + 6, y + 6, { width: c.w - 12, align: c.align || 'left', characterSpacing: 0.3 });
+        doc.text(c.label.toUpperCase(), xOf(i) + PAD, y + 7, {
+          width: c.w - PAD * 2, align: c.align || 'left', characterSpacing: 0.3,
+        });
       });
-      doc.y = y + 20;
+      doc.y = y + 22;
     }
 
     tableHead();
     if (!rows.length) {
-      doc.font('R').fontSize(9.5).fillColor(C.muted).text('No material recorded on this challan.', L + 6, doc.y + 8, { width: W - 12 });
-      doc.y += 28;
+      const y = doc.y;
+      rule(y, 26);
+      doc.font('R').fontSize(9.5).fillColor(C.muted)
+        .text('No material recorded on this challan.', L + PAD, y + 8, { width: W - PAD * 2 });
+      doc.y = y + 26;
     }
     rows.forEach((d, i) => {
       const cells = {
@@ -241,13 +264,12 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
         name: text(d.materialName),
         qty: qty(d.quantity),
         unit: text(d.unit),
-        kind: d.returnable ? 'Returnable' : 'Consumable',
         remark: d.remark ? String(d.remark) : '',
       };
       doc.font('R').fontSize(9);
       const h = Math.max(
-        22,
-        ...COLS.map((c) => doc.heightOfString(cells[c.key] || '', { width: c.w - 12 }) + 12)
+        24,
+        ...COLS.map((c) => doc.heightOfString(cells[c.key] || '', { width: c.w - PAD * 2 }) + 13)
       );
       /* A row that will not fit starts the next page under its own header,
          so no page of a challan is a table with no column names. */
@@ -256,21 +278,14 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client }) {
         tableHead();
       }
       const y = doc.y;
-      doc.moveTo(L, y + h).lineTo(L + W, y + h).lineWidth(0.6).strokeColor(C.line).stroke();
+      rule(y, h);
       COLS.forEach((c, j) => {
-        if (c.key === 'kind') {
-          const ret = !!d.returnable;
-          doc.roundedRect(xOf(j) + 6, y + 4, c.w - 12, 15, 7).fillColor(ret ? C.retBg : C.conBg).fill();
-          doc.font('B').fontSize(7.5).fillColor(ret ? C.retInk : C.conInk)
-            .text(cells.kind, xOf(j) + 6, y + 8, { width: c.w - 12, align: 'center' });
-          return;
-        }
         doc.font('R').fontSize(9).fillColor(c.key === 'name' ? C.text : C.muted)
-          .text(cells[c.key] || '', xOf(j) + 6, y + 6, { width: c.w - 12, align: c.align || 'left' });
+          .text(cells[c.key] || '', xOf(j) + PAD, y + 7, { width: c.w - PAD * 2, align: c.align || 'left' });
       });
       doc.y = y + h;
     });
-    doc.y += 10;
+    doc.y += 12;
 
     /* ---------- Returnable summary ---------- */
     const returnables = rows.filter((d) => d.returnable);
