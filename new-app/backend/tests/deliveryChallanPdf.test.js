@@ -162,6 +162,20 @@ test('more rows than fit on a page become more pages, not a lost line', async ()
   assert.ok(/\/Count [2-9]/.test(text), '40 lines cannot be one page');
 });
 
+test('with no logo in Company Profile the challan still carries the app\'s own mark', async () => {
+  // Owner, 31 Dec 2026: "logo from my app."
+  const bare = await buildDeliveryChallanPdf({ company: COMPANY, project: project(), challanNumber: '7' });
+  assert.ok(bare.toString('latin1').includes('/Subtype /Image'), 'the letterhead must not be blank');
+
+  // A company that HAS uploaded its own logo keeps it -- on another
+  // company's challan this app's mark would be the wrong one.
+  const px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const own = await buildDeliveryChallanPdf({
+    company: { ...COMPANY, logoBase64: px }, project: project(), challanNumber: '7',
+  });
+  assert.ok(own.length < bare.length, 'an uploaded logo must be used in place of the app mark');
+});
+
 test('the state on the letterhead is read off the GSTIN, as his own challan does', () => {
   assert.equal(stateOfGst('27AAAAA0000A1Z5'), '27-Maharashtra');
   assert.equal(stateOfGst('29ABCDE1234F1Z0'), '29-Karnataka');

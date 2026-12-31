@@ -33,11 +33,33 @@
  * Pure function of its inputs -- no database access here.
  */
 
+const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 
 const FONT_REGULAR = path.join(__dirname, '..', '..', 'assets', 'fonts', 'DejaVuSans.ttf');
 const FONT_BOLD = path.join(__dirname, '..', '..', 'assets', 'fonts', 'DejaVuSans-Bold.ttf');
+
+/*
+ * Owner, 31 Dec 2026, looking at a challan with an empty logo slot: "logo
+ * from my app." So when Company Profile carries no uploaded logo, the
+ * challan prints the app's own mark -- the same file the top bar shows
+ * (frontend/public/icons/icon-192.png), kept here as its own copy so the
+ * backend never reads across into the frontend's folder at run time.
+ *
+ * A logo uploaded in Company Profile still wins: that is the company's own
+ * mark, and on another company's challan this app's mark would be wrong.
+ * Read once, at load, because it never changes between challans.
+ */
+const APP_LOGO_PATH = path.join(__dirname, '..', '..', 'assets', 'brand', 'app-logo.png');
+const APP_LOGO = (() => {
+  try {
+    const buf = fs.readFileSync(APP_LOGO_PATH);
+    return buf.length ? buf : null;
+  } catch {
+    return null; // not packaged: the challan prints without a mark
+  }
+})();
 
 /* Read off his own challan: a navy rule, a pale grey band, navy headings. */
 const C = {
@@ -173,7 +195,7 @@ function buildDeliveryChallanPdf({ company, project, challanNumber, client, term
     /* ---------- the letterhead panel ---------- */
     title();
     {
-      const logo = imageBuffer(co.logoBase64);
+      const logo = imageBuffer(co.logoBase64) || APP_LOGO;
       const inner = L + PAD;
       const textX = logo ? inner + 78 : inner;
       const textW = W - (textX - L) - PAD;
